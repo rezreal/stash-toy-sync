@@ -17,6 +17,7 @@ import type { Funscript } from "../funscript/parse.ts";
 import type { VideoClock } from "../player/clock.ts";
 import type { SyncEngine } from "../sync/engine.ts";
 import type { Settings } from "../sync/settings.ts";
+import { isSensor } from "../devices/sensor.ts";
 import { deviceMapping, isSelfTimed } from "./effective.ts";
 import { activeMapping } from "./frame.ts";
 import type { SceneMap } from "./sceneMap.ts";
@@ -93,7 +94,8 @@ export function createSceneBinder(deps: SceneBinderDeps): SceneBinder {
       }
       next.set(d, m);
       keyed.push([inst.instanceId, m]);
-      if (!isSelfTimed(d)) perInstance.set(inst.instanceId, activeMapping(m));
+      // frames are made for the devices that read them (not self-timed ones, not sensors)
+      if (!isSelfTimed(d) && !isSensor(d)) perInstance.set(inst.instanceId, activeMapping(m));
     }
     mappings = next;
     deps.engine.setDeviceMappings(perInstance);

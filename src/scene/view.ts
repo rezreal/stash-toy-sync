@@ -1,13 +1,14 @@
 // What the scene tab shows, as plain data. Pure, tested.
+import { isSensor } from "../devices/sensor.ts";
 import type { ChannelMapping, DeviceStatus, MappingTarget, ToyDevice } from "../devices/types.ts";
 import { STROKE_CHANNEL } from "../mapping/channels.ts";
 import { isSelfTimed } from "../mapping/effective.ts";
 import type { SceneMapSource } from "../mapping/sceneMap.ts";
 import { ESTIM_TARGETS, OFF_TARGET } from "../mapping/targets.ts";
 
-/** a device's targets for the picker (DriveFrame devices that name none get every frame part) */
+/** a device's targets for the picker (DriveFrame devices that name none get every frame part; sensors have none) */
 export function targetsFor(device: ToyDevice | undefined): readonly MappingTarget[] {
-  if (!device) return [];
+  if (!device || isSensor(device)) return [];
   try {
     const t = device.mappingTargets?.();
     if (t && t.length > 0) return t;

@@ -5,7 +5,9 @@
 // else the default entry. The default is the device's own defaultMapping(),
 // else, for DriveFrame devices, the built-in one from the axisMap setting
 // (targets.ts: driveDefaultMapping); self-timed devices without a default
-// start with every channel off. A channel with no target ends up "off".
+// start with every channel off, and so do input devices (sensors): nothing
+// drives them. A channel with no target ends up "off".
+import { isSensor } from "../devices/sensor.ts";
 import type { ChannelMapping, ScriptChannel, ToyDevice } from "../devices/types.ts";
 import type { ChannelOverride, SceneMap } from "./sceneMap.ts";
 import { driveDefaultMapping, OFF_TARGET, targetIds } from "./targets.ts";
@@ -51,7 +53,7 @@ export function deviceDefaults(device: ToyDevice, channels: readonly ScriptChann
       console.error(`[toysync] ${device.kind} defaultMapping failed`, err);
     }
   }
-  if (isSelfTimed(device)) return {};
+  if (isSelfTimed(device) || isSensor(device)) return {};
   let targets: string[];
   try {
     targets = targetIds(device.mappingTargets?.());

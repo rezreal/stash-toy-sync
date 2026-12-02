@@ -1,6 +1,7 @@
 // /toysync: the devices (connect, disconnect, test, stop, battery, live
-// meters, calibration), how scripts map onto them with the mapping of the
-// open or last scene, and a summary of the settings.
+// meters, calibration; sensors show their reading instead), how scripts map
+// onto them with the mapping of the open or last scene, and a summary of the
+// settings.
 //
 // Devices are grouped by kind; each instance is a card with its nickname
 // (renamed inline), and every kind can get another instance ("Add another
@@ -8,18 +9,22 @@
 import { isCalibratable } from "../devices/calibration.ts";
 import type { DeviceEntry } from "../devices/manager.ts";
 import { ordinalOf } from "../devices/instances.ts";
+import { isSensor, OVER_INFLATED_TEXT, overInflated, sensorText } from "../devices/sensor.ts";
 import { DRIVERS, driverLabel } from "../devices/registry.ts";
 import type { DeviceKind, ToyDevice } from "../devices/types.ts";
 import { getRuntime, type Runtime } from "../runtime.ts";
 import type { SceneInfo } from "../sync/scene.ts";
-import type { Settings } from "../sync/settings.ts";
-import { useDeviceEntries, useLastScene, useSyncedSettings } from "../ui/hooks.ts";
-import { OutputMeters } from "../ui/Meter.tsx";
-import { pluginApi } from "../ui/pluginApi.ts";
+import { EDGING_THRESHOLD_MAX, EDGING_THRESHOLD_MIN, type Settings } from "../sync/settings.ts";
+import { mergePluginConfig } from "../stash/pluginConfig.ts";
+import { arousalShare, edgingNote, suggestedThreshold } from "../edging/view.ts";
+import { batteryLow } from "../player/view.ts";
+import { useDeviceEntries, useEdging, useLastScene, useSyncedSettings } from "../ui/hooks.ts";
+import { Meter, OutputMeters } from "../ui/Meter.tsx";
+import { PLUGIN_ID, pluginApi } from "../ui/pluginApi.ts";
 import { isSelfTimed } from "../mapping/effective.ts";
 import { renderDriverComponent } from "../ui/ErrorBoundary.tsx";
 import { TcodePlayerNotice } from "../ui/TcodePlayerNotice.tsx";
-import { calibrationSummary, connectionText, instanceGroups, mappingRows, settingsRows } from "./devicesView.ts";
+import { calibrationSummary, connectionText, edgingNudgeText, instanceGroups, mappingRows, settingsRows } from "./devicesView.ts";
 import { calibrateStartHref } from "./links.ts";
 import { SafetyBox } from "./SafetyBox.tsx";
 
@@ -55,6 +60,8 @@ export function DevicesPage() {
         ))}
         <SafetyBox compact />
       </section>
+
+      <EdgingSection rt={rt} settings={settings} />
 
       <MappingSection scene={scene} settings={settings} />
 
@@ -185,6 +192,9 @@ function DeviceCard(props: { rt: Runtime; entry: DeviceEntry }) {
   const calibratable = isCalibratable(device) ? device : undefined;
   const name = status.device || label;
   const selfTimed = isSelfTimed(device);
+  // an input device: a reading instead of output, nothing to test or stop
+  const sensor = isSensor(device);
+  const reading = sensorText(status);
   const program = selfTimed ? rt.manager.program(instanceId) : null;
   const removable = ordinalOf(instanceId) > 1;
   let actions: readonly { id: string; label: string; run(): void }[] = [];
@@ -216,13 +226,28 @@ function DeviceCard(props: { rt: Runtime; entry: DeviceEntry }) {
       {(status.device || status.battery !== undefined) && (
         <div className="toysync-card-line">
           {status.device && <span>{status.device}</span>}
-          {status.battery !== undefined && <span className="toysync-battery">Battery {status.battery} %</span>}
+          {status.battery !== undefined && (
+            <span className={batteryLow(status) ? "toysync-battery toysync-battery-low" : "toysync-battery"}>
+              Battery {status.battery} %{batteryLow(status) ? " (low: charge it before a long session)" : ""}
+            </span>
+          )}
         </div>
       )}
-      {connected && (
+      {overInflated(status) && (
+        <div className="toysync-message toysync-warning" role="alert">
+          Warning: {OVER_INFLATED_TEXT}
+        </div>
+      )}
+      {connected && !sensor && (
         <div className="toysync-card-line">
           <span className="toysync-muted">Output</span>
           <OutputMeters output={status.output} name={name} />
+        </div>
+      )}
+      {connected && reading !== undefined && (
+        <div className="toysync-card-line">
+          <span className="toysync-muted">Pressure</span>
+          <span className="toysync-reading">{reading}</span>
         </div>
       )}
       {status.message && (
@@ -257,12 +282,12 @@ function DeviceCard(props: { rt: Runtime; entry: DeviceEntry }) {
             Disconnect
           </button>
         )}
-        {connected && (
+        {connected && !sensor && (
           <button type="button" className="btn btn-secondary btn-sm toysync-btn" onClick={() => device?.test()}>
             Test
           </button>
         )}
-        {connected && (
+        {connected && !sensor && (
           <button type="button" className="btn btn-danger btn-sm toysync-btn" onClick={() => device?.stopNow()}>
             Stop
           </button>
@@ -298,6 +323,98 @@ function DeviceCard(props: { rt: Runtime; entry: DeviceEntry }) {
         <div className="toysync-card-panel">{renderDriverComponent(device.settingsPanel, { device }, `${label} settings`)}</div>
       )}
     </div>
+  );
+}
+
+/** what edging is doing, and how it works */
+function EdgingSection(props: { rt: Runtime; settings: Settings }) {
+  const { rt, settings } = props;
+  const edging = useEdging(rt.edging);
+  const note = edgingNote(edging);
+  const suggested = suggestedThreshold(edging.peak, EDGING_THRESHOLD_MIN, EDGING_THRESHOLD_MAX);
+  const [saving, setSaving] = React.useState(false);
+  const [saveError, setSaveError] = React.useState<string | undefined>(undefined);
+  const useSuggested = () => {
+    if (suggested === undefined || saving) return;
+    setSaving(true);
+    setSaveError(undefined);
+    mergePluginConfig(PLUGIN_ID, { edgingThreshold: suggested })
+      .catch((err: unknown) => setSaveError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setSaving(false));
+  };
+  return (
+    <section aria-labelledby="toysync-edging-h">
+      <h2 id="toysync-edging-h" className="toysync-h2">
+        Edging
+      </h2>
+      <p>
+        With a pressure sensor connected, the plugin can hold the output back when you get close: contractions add up
+        to an arousal value that fades within seconds. The output weakens as it climbs; at the edge (arousal{" "}
+        {settings.edgingThreshold}) every device stops for {settings.edgingCooldownSec}–{settings.edgingCooldownSec + 1} s
+        and then comes back over {settings.edgingRampSec} s. It only ever lowers the output, and without a sensor
+        reading nothing outputs while it is on. Devices with a nudge give one on the way there (
+        {edgingNudgeText(settings.edgingNudgePercent)}).
+      </p>
+      <div className="toysync-card-line">
+        <span className="toysync-muted">Arousal</span>
+        <Meter value={arousalShare(edging)} label="Arousal, as a share of the edge" />
+        <span className="toysync-reading">
+          {edging.arousal.toFixed(1)} / {edging.threshold}
+        </span>
+      </div>
+      <div className="toysync-card-line">
+        <span className="toysync-muted">Highest so far</span>
+        <span className="toysync-reading">{edging.peak.toFixed(1)}</span>
+        <button type="button" className="btn btn-secondary btn-sm toysync-btn" onClick={() => rt.edging.resetPeak()}>
+          Reset
+        </button>
+        {suggested !== undefined && suggested !== settings.edgingThreshold && (
+          <button type="button" className="btn btn-secondary btn-sm toysync-btn" disabled={saving} onClick={useSuggested}>
+            {saving ? "Saving…" : `Set threshold to ${suggested}`}
+          </button>
+        )}
+      </div>
+      {saveError && (
+        <div className="toysync-message toysync-warning" role="alert">
+          Could not save the threshold: {saveError}
+        </div>
+      )}
+      <details>
+        <summary>Finding your threshold</summary>
+        <ol className="toysync-list">
+          <li>
+            Connect the sensor, then insert and inflate the plug as you will wear it. Zeroing isn't needed: only
+            changes count.
+          </li>
+          <li>Leave edging off (and no plugin denying release), so nothing is held back while you measure.</li>
+          <li>
+            Press <em>Reset</em>, then play a scene and stop by hand right before the point of no return. Do that two or
+            three times.
+          </li>
+          <li>
+            <em>Highest so far</em> is now the arousal you reach at the edge. <em>Set threshold</em> takes 90 % of it,
+            so the hold comes a little earlier.
+          </li>
+          <li>
+            Then play with edging on: if it holds without reason (moving or coughing also squeezes the sensor), raise
+            the threshold; if it holds too late, lower it.
+          </li>
+        </ol>
+        <p className="toysync-muted">
+          Reset before measuring again: going over the edge, or measuring with a different fit, gives a much higher
+          value. Arousal is a score without a unit, not a pressure: it adds up how far each contraction rises. The resting
+          pressure doesn't matter, but how far the plug is inflated changes how high they rise. Measure again when that
+          changes.
+        </p>
+      </details>
+      <div className={note?.attention ? "toysync-message toysync-warning" : "toysync-muted"} role="status">
+        {note
+          ? note.text
+          : settings.edging
+            ? "Edging is on, but a plugin allows release right now."
+            : "Edging is off. Turn it on in Settings › Plugins › Toy Sync (Edging), or let a plugin such as Skilltree say when release is allowed."}
+      </div>
+    </section>
   );
 }
 

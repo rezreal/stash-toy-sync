@@ -25,6 +25,12 @@
 //   closes or has no script. Unchanged programs aren't sent again.
 // - Removing an instance disconnects it (which outputs 0), makes the driver
 //   forget its remembered device, disposes it and frees its claims.
+// - setHeld(true) takes the program away from every self-timed device (they
+//   stop as if the scene had no script) until setHeld(false) hands it back.
+//   The gain doesn't reach them, so this is how an edging hold stops a
+//   stroker; DriveFrame devices are held through the gain.
+// - Input devices (sensors, sensor.ts) are instances like the others; their
+//   readings are passed on through onReading(), labelled with the instance.
 // - One throwing driver never stops the others.
 // Time and timers are injected; no DOM.
 import { activeMapping } from "../mapping/frame.ts";
@@ -45,6 +51,7 @@ import {
   type InstanceInfo,
 } from "./instances.ts";
 import { DRIVERS, driverLabel, type DriverBaseContext, type DriverContext, type DriverRegistry } from "./registry.ts";
+import { isSensor } from "./sensor.ts";
 import type {
   ChannelMapping,
   DeviceKind,
@@ -69,6 +76,18 @@ export interface DeviceEntry {
   /** the physical device id (ToyDevice.id) */
   id: string;
   status: DeviceStatus;
+}
+
+/** one reading of an input device, with the instance it came from */
+export interface SensorEvent {
+  instanceId: string;
+  /** the instance's nickname */
+  name: string;
+  kind: DeviceKind;
+  /** kPa */
+  pressure: number;
+  /** when it arrived, ms on the page's clock (performance.now()) */
+  at: number;
 }
 
 /** the open scene, as the manager turns it into each device's DeviceProgram */
@@ -122,6 +141,13 @@ export interface DeviceManager {
   driveAll(frame: DriveFrame | null, perInstance?: ReadonlyMap<string, DriveFrame>): void;
   /** the open scene (or null): self-timed devices get setProgram() when their program changes */
   setScene(scene: SceneProgramSource | null): void;
+  /**
+   * Holds every self-timed device: while held they have no program (they
+   * stop), and get it back when the hold ends. program() still says what
+   * they would play.
+   */
+  setHeld(held: boolean): void;
+  held(): boolean;
   /** an instance's current program (for previews; also kept for DriveFrame devices), null without a scene / script */
   program(instanceId: string): DeviceProgram | null;
   /** one nudge on every device that has one; returns how many nudged */
@@ -132,6 +158,8 @@ export interface DeviceManager {
   statuses(): DeviceEntry[];
   /** any device's status changed, or an instance was created, added, renamed or removed */
   onChange(cb: (entries: DeviceEntry[]) => void): () => void;
+  /** every reading of every input device (sensor) as it arrives */
+  onReading(cb: (e: SensorEvent) => void): () => void;
   dispose(): void;
 }
 
@@ -161,6 +189,8 @@ interface Slot {
   program: DeviceProgram | null;
   /** identifies `program` (scene, channels, mapping, options); null = no program */
   programKey: string | null;
+  /** identifies what a self-timed device was last given (null while held) */
+  sentKey: string | null;
 }
 
 function safely(what: string, fn: () => void): void {
@@ -191,8 +221,10 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
   const claims = opts.claims ?? createClaimRegistry(nameOf);
   const slots = new Map<string, Slot>();
   const listeners = createListeners<DeviceEntry[]>();
+  const readingListeners = createListeners<SensorEvent>();
   let disposed = false;
   let scene: SceneProgramSource | null = null;
+  let held = false;
   // identity of channel arrays, so a program key doesn't serialize every action
   const channelIds = new WeakMap<object, number>();
   let channelSeq = 0;
@@ -243,10 +275,15 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
       if (options) program.options = options;
       key = JSON.stringify([s.sceneId, channelToken(s.channels), mapping, options ?? null]);
     }
-    if (key === slot.programKey) return;
-    slot.programKey = key;
-    slot.program = program;
-    if (isSelfTimed(d)) safely(`${id} setProgram`, () => (d as SelfTimedDevice).setProgram(program));
+    if (key !== slot.programKey) {
+      slot.programKey = key;
+      slot.program = program;
+    }
+    const sendKey = held ? null : key;
+    if (sendKey === slot.sentKey) return;
+    slot.sentKey = sendKey;
+    const send = held ? null : slot.program;
+    if (isSelfTimed(d)) safely(`${id} setProgram`, () => (d as SelfTimedDevice).setProgram(send));
   }
 
   function statuses(): DeviceEntry[] {
@@ -313,10 +350,10 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
       console.error(`[toysync] the ${inst.kind} driver failed to start (${id})`, err);
       return undefined;
     }
-    const slot: Slot = { instanceId: id, device, wanted: false, attempt: 0, timer: undefined, unsubscribe: () => undefined, program: null, programKey: null };
+    const slot: Slot = { instanceId: id, device, wanted: false, attempt: 0, timer: undefined, unsubscribe: () => undefined, program: null, programKey: null, sentKey: null };
     slots.set(id, slot);
     applyProgram(slot);
-    slot.unsubscribe = device.onStatus((s) => {
+    const offStatus = device.onStatus((s) => {
       if (s.connection === "connected") {
         slot.wanted = true;
         slot.attempt = 0;
@@ -326,6 +363,15 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
       }
       if (alive(slot)) changed();
     });
+    const offReading = isSensor(device)
+      ? device.onReading((r) => {
+          if (alive(slot)) readingListeners.emit({ instanceId: id, name: info.name, kind: inst.kind, pressure: r.pressure, at: r.at });
+        })
+      : undefined;
+    slot.unsubscribe = () => {
+      offStatus();
+      offReading?.();
+    };
     changed();
     return slot;
   }
@@ -454,6 +500,12 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
       scene = next;
       for (const slot of slots.values()) applyProgram(slot);
     },
+    setHeld(next) {
+      if (held === next) return;
+      held = next;
+      for (const slot of slots.values()) applyProgram(slot);
+    },
+    held: () => held,
     program: (id) => slots.get(id)?.program ?? null,
     nudgeAll() {
       let n = 0;
@@ -469,6 +521,7 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
     },
     statuses,
     onChange: (cb) => listeners.add(cb),
+    onReading: (cb) => readingListeners.add(cb),
     dispose() {
       disposed = true;
       for (const slot of slots.values()) {
@@ -477,6 +530,7 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
         safely(`${slot.instanceId} dispose`, () => slot.device.dispose?.());
       }
       listeners.clear();
+      readingListeners.clear();
     },
   };
 }

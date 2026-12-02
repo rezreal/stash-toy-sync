@@ -9,7 +9,7 @@ import { mediaEventToPlayback } from "./clock.ts";
 import { playerGetters } from "./getters.ts";
 import type { Funscript } from "../funscript/parse.ts";
 import { getRuntime } from "../runtime.ts";
-import { useDeviceEntries, useGain, useSyncedSettings } from "../ui/hooks.ts";
+import { useDeviceEntries, useEdging, useGain, useSyncedSettings } from "../ui/hooks.ts";
 import { readPlayback, VIDEO_PLAYER_ID } from "./playback.ts";
 import { ToySyncBar } from "./ToySyncBar.tsx";
 import { shouldRender, type ScriptState } from "./view.ts";
@@ -66,6 +66,7 @@ export function ToySyncSlot(props: { scene?: StashScene }) {
   const settings = useSyncedSettings(rt);
   const entries = useDeviceEntries(rt.manager);
   const gain = useGain(rt.gains);
+  const edging = useEdging(rt.edging);
   const interactive = props.scene?.interactive === true;
   const sceneId = props.scene?.id != null ? String(props.scene.id) : undefined;
   const load = useFunscript(interactive ? sceneId : undefined);
@@ -152,6 +153,7 @@ export function ToySyncSlot(props: { scene?: StashScene }) {
       interactive={interactive}
       scriptState={load.state}
       gain={gain}
+      edging={edging}
       onConnect={onConnect}
       onStop={onStop}
     />

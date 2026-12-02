@@ -65,6 +65,7 @@ export const DEFAULT_DRIVER_INFO: Record<DeviceKind, DriverInfo> = {
   "coyote-v3": { label: "DG-Lab Coyote 3.0", description: "E-stim, two channels" },
   tcode: { label: "TCode device", description: "OSR2 / SR6 / SSR1 over USB serial" },
   piupiu: { label: "Hismith PiuPiu", description: "Lube launcher" },
+  civet: { label: "DG-Lab Civet", description: "Edging sensor: reads pressure, outputs nothing" },
 };
 
 export function createDriverRegistry(): DriverRegistry {

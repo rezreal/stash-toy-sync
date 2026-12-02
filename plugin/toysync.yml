@@ -2,7 +2,9 @@ name: Toy Sync
 description: >-
   Drives Lovense vibrators, DG-LAB Coyote 2.0/3.0 e-stim (Web Bluetooth),
   TCode strokers - OSR2, SR6, SSR1 (Web Serial) - and the Hismith PiuPiu from
-  the scene's funscript while it plays in stash's own scene player. Devices and
+  the scene's funscript while it plays in stash's own scene player. Reads the
+  DG-Lab Civet edging sensor and can hold the output back at the edge (off by
+  default; other plugins can allow or deny release). Devices and
   e-stim calibration live on the /toysync page and in a navbar menu; each
   scene's channel mapping in its Interactive tab (scene custom field
   toysync_map, reads TCode Player's tcode_map); a small bar under the player
@@ -111,6 +113,47 @@ settings:
       For e-stim devices: the pulse frequency used when the script's speed is
       0 (a still or slow stroke). Default 10. Must be below the fastest
       frequency, otherwise both defaults are used.
+    type: NUMBER
+  edging:
+    displayName: Edging (needs a pressure sensor)
+    description: >-
+      Off by default. On: with a pressure sensor (DG-Lab Civet) connected,
+      the output weakens as you get close and every device stops at the edge,
+      then comes back slowly. While it is on and the sensor gives no reading,
+      nothing outputs at all. Other plugins (e.g. Skilltree) can allow or deny
+      release themselves; what they say wins over this switch.
+    type: BOOLEAN
+  edgingThreshold:
+    displayName: Edging threshold (arousal)
+    description: >-
+      How much arousal counts as the edge. Arousal adds up the height of each
+      contraction the sensor sees and fades within seconds; it is a score
+      without a unit, not a pressure. Default
+      4. Lower stops earlier; raise it if it stops without reason. The Toy
+      Sync page (/toysync, Edging) shows the highest arousal of a session
+      and can set this value from it.
+    type: NUMBER
+  edgingNudgePercent:
+    displayName: Edging nudge at (% of the edge)
+    description: >-
+      While release is denied, devices that have a nudge give one when
+      arousal climbs to this share of the edging threshold, as a warning
+      before the hold. Default 80. 100 = only when the edge itself is taken;
+      0 = no nudge. The nudge limits above apply.
+    type: NUMBER
+  edgingCooldownSec:
+    displayName: Edging cooldown (seconds)
+    description: >-
+      How long everything stays off after an edge, plus up to 1 second at
+      random. Default 3. It starts over for as long as arousal stays above
+      the threshold.
+    type: NUMBER
+  edgingRampSec:
+    displayName: Edging ramp (seconds)
+    description: >-
+      How long the output takes to come back to full after a hold. Default
+      30; 0 = at once. Strokers and other devices that time their own motion
+      resume at full right away.
     type: NUMBER
   estimSpeedMaxHz:
     displayName: E-stim frequency at fastest (Hz)

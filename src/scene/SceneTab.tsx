@@ -4,9 +4,11 @@
 // invert, min/max window, Test), its live output, its preview component and
 // the scene offset. Edits go to the scene map store's working copy and apply
 // live (the binder pushes them to the engine and the devices); Save writes
-// toysync_map. The scene itself is bound by the player slot.
+// toysync_map. The scene itself is bound by the player slot. Input devices
+// (sensors) have nothing to map and aren't listed.
 import type { DeviceEntry } from "../devices/manager.ts";
 import { DRIVERS, driverLabel } from "../devices/registry.ts";
+import { isSensor } from "../devices/sensor.ts";
 import type { ChannelMapping, ScriptChannel, ToyDevice } from "../devices/types.ts";
 import { isSelfTimed } from "../mapping/effective.ts";
 import { isEmptySceneMap, compactSceneMap } from "../mapping/sceneMap.ts";
@@ -133,7 +135,7 @@ function DeviceSection(props: { rt: Runtime; entry: DeviceEntry; channels: reado
   const { rt, entry, channels, st } = props;
   const { instanceId, kind } = entry;
   const device: ToyDevice | undefined = rt.manager.device(instanceId);
-  if (!device) return null;
+  if (!device || isSensor(device)) return null;
   const status = entry.status;
   const connected = status.connection === "connected";
   const busy = connected || status.connection === "connecting";

@@ -64,6 +64,29 @@
   font-variant-numeric: tabular-nums;
 }
 
+.toysync-battery.toysync-battery-low,
+.toysync-message.toysync-warning {
+  color: var(--ts-warn);
+}
+
+/* a sensor's reading ("7.9 kPa"): digits that don't jump as they change */
+.toysync-reading {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.toysync-trace {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.toysync-trace-line {
+  color: var(--ts-accent);
+  display: block;
+  height: 48px;
+  width: 100%;
+}
+
 .toysync .toysync-calibrate {
   color: var(--ts-warn);
 }

@@ -1,4 +1,5 @@
 // What the compact bar under the player shows. Pure, tested.
+import { OVER_INFLATED_TEXT, overInflated } from "../devices/sensor.ts";
 import type { DeviceEntry } from "../devices/manager.ts";
 import type { DeviceStatus } from "../devices/types.ts";
 import type { ScriptState } from "../sync/scene.ts";
@@ -20,6 +21,23 @@ export function liveEntries(entries: readonly DeviceEntry[]): DeviceEntry[] {
 /** the first connected device that needs calibration, if any */
 export function needingCalibration(entries: readonly DeviceEntry[]): DeviceEntry | undefined {
   return entries.find((e) => e.status.connection === "connected" && e.status.needsCalibration === true);
+}
+
+/** a connected device at or below this battery level gets a warning */
+export const LOW_BATTERY_PERCENT = 20;
+
+export function batteryLow(s: DeviceStatus): boolean {
+  return s.connection === "connected" && s.battery !== undefined && s.battery <= LOW_BATTERY_PERCENT;
+}
+
+/** one warning per connected device whose battery is low, to see before pressing play */
+export function batteryWarnings(entries: readonly DeviceEntry[], label: (e: DeviceEntry) => string): string[] {
+  return entries.filter((e) => batteryLow(e.status)).map((e) => `${label(e)}: battery at ${e.status.battery} %. Charge it before a long session.`);
+}
+
+/** one warning per connected sensor that reads more than the recommended inflation pressure */
+export function pressureWarnings(entries: readonly DeviceEntry[], label: (e: DeviceEntry) => string): string[] {
+  return entries.filter((e) => overInflated(e.status)).map((e) => `${label(e)}: ${OVER_INFLATED_TEXT}`);
 }
 
 /** meter width 0..100 for an output 0..1 */

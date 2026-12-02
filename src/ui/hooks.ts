@@ -4,6 +4,7 @@ import type { DeviceEntry, DeviceManager } from "../devices/manager.ts";
 import type { SceneBinder } from "../mapping/binder.ts";
 import type { SceneMapState, SceneMapStore } from "../mapping/store.ts";
 import type { Runtime } from "../runtime.ts";
+import type { EdgingController, EdgingStatus } from "../edging/controller.ts";
 import type { GainCombiner } from "../sync/gain.ts";
 import type { SceneInfo, SceneTracker } from "../sync/scene.ts";
 import { parseSettings, type Settings } from "../sync/settings.ts";
@@ -26,6 +27,16 @@ export function useGain(gains: GainCombiner): number {
     return gains.onChange(setGain);
   }, [gains]);
   return gain;
+}
+
+/** what edging is doing, live */
+export function useEdging(edging: EdgingController): EdgingStatus {
+  const [status, setStatus] = React.useState(() => edging.status());
+  React.useEffect(() => {
+    setStatus(edging.status());
+    return edging.onChange(setStatus);
+  }, [edging]);
+  return status;
 }
 
 /** the open scene, else the last one */
