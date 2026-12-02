@@ -10,6 +10,7 @@
 //   the waveform intensity is scaled down so the output never overshoots.
 // - A wheel turned down on the device becomes that channel's ceiling until
 //   reconnect, and the status says so.
+import { isCivetName } from "../civet/protocol.ts";
 import type { DriverContext } from "../devices/registry.ts";
 import type {
   BluetoothDevice,
@@ -47,6 +48,9 @@ export const MSG_V3_NOT_CHOSEN =
 export const MSG_V3_UPDATE_MODE =
   "This Coyote 3.0 is in firmware update mode (“47L121000_O3”). Finish or cancel the update in the DG-LAB app, " +
   "switch it off and on again, then click Connect.";
+export const MSG_V3_IS_CIVET =
+  "This is a Civet edging sensor (“47L124000”), not a Coyote 3.0. Connect it as DG-Lab Civet on the devices page, " +
+  "and pick “47L121000” here.";
 export const MSG_V3_WRONG_DEVICE =
   "This device has no Coyote 3.0 pulse service. Is it a Coyote 3.0? For a Coyote 2.0 (“D-LAB ESTIM01”) use the " +
   "Coyote 2.0 driver.";
@@ -98,13 +102,15 @@ export function createV3Transport(): V3Transport {
       filters: [{ namePrefix: V3_NAME_PREFIX }, { services: [V3_SERVICE] }],
       optionalServices: [V3_SERVICE, V3_BATTERY_SERVICE],
     }),
-    isOwnName: (name) => !!name && name.startsWith(V3_NAME_PREFIX) && !isDfuName(name),
+    // the Civet sensor is "47L124000" with the same service UUIDs: never taken for a Coyote
+    isOwnName: (name) => !!name && name.startsWith(V3_NAME_PREFIX) && !isDfuName(name) && !isCivetName(name),
     batteryService: V3_BATTERY_SERVICE,
     batteryCharacteristic: V3_BATTERY,
     parseBattery,
     notChosenMessage: MSG_V3_NOT_CHOSEN,
     async open(server: BluetoothRemoteGATTServer, device: BluetoothDevice, linkIo: LinkIo) {
       if (isDfuName(device.name)) throw new LinkFailure(MSG_V3_UPDATE_MODE);
+      if (isCivetName(device.name)) throw new LinkFailure(MSG_V3_IS_CIVET, { repick: true });
       let svc;
       try {
         svc = await server.getPrimaryService(V3_SERVICE);

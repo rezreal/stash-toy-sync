@@ -3,9 +3,11 @@
 // tick; the DeviceManager (manager.ts) fans them out to every device
 // instance (one ToyDevice per instance, several per kind possible). Drivers
 // own everything device specific: their own level scale, rate limits,
-// packet cadence and safety caps. Pure types, no runtime code.
+// packet cadence and safety caps. Input devices (sensors, src/civet/) use
+// the same contract for connecting and status, output nothing and report
+// readings instead (SensorDevice). Pure types, no runtime code.
 
-export type DeviceKind = "lovense" | "coyote-v2" | "coyote-v3" | "tcode" | "piupiu";
+export type DeviceKind = "lovense" | "coyote-v2" | "coyote-v3" | "tcode" | "piupiu" | "civet";
 
 /** What the script asks for at one instant, already multiplied by the hook gain. */
 export interface DriveFrame {
@@ -35,6 +37,15 @@ export interface DeviceStatus {
   output?: { a: number; b?: number };
   /** the device needs calibration before it outputs anything (e-stim) */
   needsCalibration?: boolean;
+  /**
+   * What an input device measures right now, for display; set while it is
+   * connected. Changes a few times per second at most: every reading goes to
+   * SensorDevice.onReading().
+   */
+  sensor?: {
+    /** kPa, rounded to 0.1; null before the first reading and when the readings stopped */
+    pressure: number | null;
+  };
 }
 
 export interface ToyDevice {
@@ -178,6 +189,28 @@ export interface SelfTimedDevice extends ToyDevice {
   readonly selfTimed: true;
   /** the open scene's program, or null when no scene is open or it has no script */
   setProgram(program: DeviceProgram | null): void;
+}
+
+/** One measurement of an input device. */
+export interface SensorReading {
+  /** kPa, relative to the sensor's zero */
+  pressure: number;
+  /** when it arrived, on the driver context's clock (performance.now() in the page), ms */
+  at: number;
+}
+
+/**
+ * Input devices: they measure instead of outputting (the DG-Lab Civet edging
+ * sensor reports a pressure). They connect, reconnect, are named and removed
+ * like any device; drive(), nudge(), test() and stopNow() do nothing, they
+ * get no mapping, and the pages show their reading instead of output meters.
+ */
+export interface SensorDevice extends ToyDevice {
+  readonly sensor: true;
+  /** the last reading; undefined while not connected and before the first one */
+  reading(): SensorReading | undefined;
+  /** every reading as it arrives (the Civet: one every 100 ms); returns an unsubscribe */
+  onReading(cb: (r: SensorReading) => void): () => void;
 }
 
 /** E-stim style devices also implement this for the calibration page. */

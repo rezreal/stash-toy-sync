@@ -8,13 +8,23 @@
 // - window "toysync:status" CustomEvent { devices, frame, gain } whenever a
 //   device's status changes; changes of the output alone (frame, meters) at
 //   most every 200 ms (5/s), the latest always delivered
+// - window "toysync:sensor" CustomEvent { instanceId, name, kind, pressure,
+//   at } for every reading of an input device (the Civet: 10 per second)
+// - window "toysync:edging" CustomEvent { source, allow: true | false | null }
+//   -> the edging controller (src/edging/controller.ts): a plugin allows or
+//   denies release; it answers with "toysync:approach" { at, arousal,
+//   threshold, share } when arousal climbs to the nudge level, "toysync:edge"
+//   { at, arousal, threshold, edges } for every edge it held and "toysync:orgasm" { at, allowed,
+//   rhythmic } for every orgasm it detected; "toysync:status" carries
+//   `edging` { armed, phase, arousal, threshold, gain, edges }
 // - legacy "lovense:status" { ...Lovense status } for one more version
 //   (device entries carry instanceId and name: several devices of one kind
 //   are possible)
 // - window.stashToySync = { version: 2, status(), connect(kindOrInstanceId) }
 // - window.stashLovense = { version: 1, status(), connect() }, deprecated
-import type { DeviceEntry } from "./devices/manager.ts";
+import type { DeviceEntry, SensorEvent } from "./devices/manager.ts";
 import type { DriveFrame } from "./devices/types.ts";
+import type { ApproachEvent, EdgeEvent, EdgingStatus, OrgasmEvent } from "./edging/controller.ts";
 import type { LovenseStatus } from "./lovense/device.ts";
 import { listenGainEvents, type EventTargetLike, type GainCombiner } from "./sync/gain.ts";
 import type { NudgeDrop, NudgeLimiter } from "./sync/nudge.ts";
@@ -24,6 +34,11 @@ export const STATUS_EVENT = "toysync:status";
 export const LEGACY_STATUS_EVENT = "lovense:status";
 export const NUDGE_EVENT = "toysync:nudge";
 export const NUDGE_RESULT_EVENT = "toysync:nudge-result";
+export const SENSOR_EVENT = "toysync:sensor";
+export const EDGING_EVENT = "toysync:edging";
+export const APPROACH_EVENT = "toysync:approach";
+export const EDGE_EVENT = "toysync:edge";
+export const ORGASM_EVENT = "toysync:orgasm";
 /** output-only status events are at most this often (5 per second) */
 export const LEVEL_EVENT_MIN_MS = 200;
 
@@ -33,6 +48,8 @@ export interface ToySyncStatus {
   frame: DriveFrame | null;
   /** the effective hook gain, 0..1 */
   gain: number;
+  /** edging (holding the output at the edge from a pressure sensor); absent in builds without it */
+  edging?: EdgingStatus;
 }
 
 export interface StashToySyncApi {
@@ -136,14 +153,16 @@ export function createStatusBroadcaster<T>(target: DispatchTarget, opts: Broadca
   };
 }
 
-/** the stable part of a toysync:status: everything but the frame values and the meters */
+/** the stable part of a toysync:status: everything but the frame values, the meters and sensor readings */
 export function stableToySyncKey(s: ToySyncStatus): string {
   return JSON.stringify({
     devices: s.devices.map((d) => {
-      const { output: _output, ...rest } = d.status;
+      const { output: _output, sensor: _sensor, ...rest } = d.status;
       return { instanceId: d.instanceId, name: d.name, kind: d.kind, id: d.id, status: rest };
     }),
     gain: s.gain,
+    // arousal moves all the time: only what edging is doing is a change of its own
+    edging: s.edging && [s.edging.armed, s.edging.phase, s.edging.edges, s.edging.threshold],
     silent: s.frame === null,
   });
 }
@@ -161,6 +180,8 @@ export interface HookDeps {
     /** a kind names its first instance */
     connect(instanceId: string): Promise<void>;
     nudgeAll(): number;
+    /** readings of input devices (sensors); without it no "toysync:sensor" events */
+    onReading?(cb: (e: SensorEvent) => void): () => void;
   };
   engine: {
     frame(): DriveFrame | null;
@@ -168,6 +189,15 @@ export interface HookDeps {
   };
   gains: GainCombiner;
   nudges: NudgeLimiter;
+  /** edging: plugins allow or deny release, and hear of edges and orgasms */
+  edging?: {
+    setAllow(source: unknown, allow: unknown): boolean;
+    status(): EdgingStatus;
+    onChange(cb: (s: EdgingStatus) => void): () => void;
+    onApproach?(cb: (e: ApproachEvent) => void): () => void;
+    onEdge(cb: (e: EdgeEvent) => void): () => void;
+    onOrgasm(cb: (e: OrgasmEvent) => void): () => void;
+  };
   /** a scene is open in the player */
   sceneOpen(): boolean;
   /** the Lovense driver's own status, for the legacy event and window.stashLovense */
@@ -195,10 +225,12 @@ export function installHook(win: HookWindow, deps: HookDeps): () => void {
   const stops: (() => void)[] = [];
   stops.push(listenGainEvents(win, deps.gains));
 
+  const edging = deps.edging;
   const status = (): ToySyncStatus => ({
     devices: deps.manager.statuses(),
     frame: deps.engine.frame(),
     gain: deps.gains.gain(),
+    ...(edging ? { edging: edging.status() } : {}),
   });
   const broadcaster = createStatusBroadcaster<ToySyncStatus>(win, {
     event: STATUS_EVENT,
@@ -209,6 +241,43 @@ export function installHook(win: HookWindow, deps: HookDeps): () => void {
   const push = () => broadcaster.push(status());
   stops.push(deps.manager.onChange(push), deps.engine.onFrame(push), deps.gains.onChange(push));
   stops.push(() => broadcaster.dispose());
+
+  if (edging) {
+    const send = (event: string, detail: unknown) => {
+      try {
+        win.dispatchEvent(new CustomEvent(event, { detail }));
+      } catch (err) {
+        console.error(`[toysync] ${event} event failed`, err);
+      }
+    };
+    const onEdging = (e: Event) => {
+      const detail = (e as CustomEvent<{ source?: unknown; allow?: unknown } | undefined>).detail;
+      if (!detail || typeof detail !== "object") return;
+      if (!edging.setAllow(detail.source, detail.allow === undefined ? undefined : detail.allow)) {
+        console.info("[toysync] edging request ignored: it needs { source, allow: true | false | null }", detail);
+      }
+    };
+    win.addEventListener(EDGING_EVENT, onEdging);
+    stops.push(
+      () => win.removeEventListener(EDGING_EVENT, onEdging),
+      edging.onChange(push),
+      edging.onApproach?.((d) => send(APPROACH_EVENT, { ...d })) ?? (() => undefined),
+      edging.onEdge((d) => send(EDGE_EVENT, { ...d })),
+      edging.onOrgasm((d) => send(ORGASM_EVENT, { ...d })),
+    );
+  }
+
+  if (deps.manager.onReading) {
+    stops.push(
+      deps.manager.onReading((r) => {
+        try {
+          win.dispatchEvent(new CustomEvent(SENSOR_EVENT, { detail: { ...r } }));
+        } catch (err) {
+          console.error("[toysync] sensor event failed", err);
+        }
+      }),
+    );
+  }
 
   const answer = (d: NudgeResultDetail) => {
     try {

@@ -7,6 +7,7 @@ import "./lovense/register.ts";
 import "./coyote/register.ts";
 import "./tcode/register.ts";
 import "./piupiu/register.ts";
+import "./civet/register.ts";
 import { installHook } from "./hook.ts";
 import { registerNavMenu } from "./nav/patch.tsx";
 import { registerSceneTab } from "./scene/patch.tsx";
@@ -20,6 +21,7 @@ installHook(window, {
   manager: rt.manager,
   engine: rt.engine,
   gains: rt.gains,
+  edging: rt.edging,
   nudges: rt.nudges,
   sceneOpen: () => rt.scene.open() !== undefined,
   legacy: lovense && {

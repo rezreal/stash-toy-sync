@@ -17,6 +17,9 @@ Devices:
   PiuPiu** lube launcher: the drivers from the former *TCode Player* plugin
   plug in through the same registry as self-timed devices (see *For driver
   authors*).
+- The **DG-Lab Civet** edging sensor: an input device. It reports a pressure
+  ten times per second, which the pages show and other plugins can read (see
+  *Sensors*); it drives nothing, and it is what *Edging* works from.
 
 Several devices can be connected at once, also several of the same kind (two
 Coyotes, two Lovense toys, two strokers; see *Several devices of one kind*),
@@ -96,7 +99,8 @@ A tab next to stash's own scene tabs. For the open scene:
   follows the video.
 - **Scene offset (ms)**: shifts the script against the video for this scene
   (positive = devices run earlier; adds to *Latency compensation*).
-- Per device (connected or not; two Coyotes are two sections, by name), its
+- Per device that outputs (connected or not; two Coyotes are two sections,
+  by name; sensors have nothing to map and aren't listed), its
   state, live output meters, Connect / Disconnect, its preview (TCode: the 3D
   view) and one row per channel:
   - **Target**: what the channel drives on this device (the device's own
@@ -119,7 +123,7 @@ Shown for interactive scenes, and on any scene while a device is connected
 
 - **Toy Sync**: link to the devices page.
 - Each connected device: its name, battery %, and a live output meter (one,
-  or A and B for two-channel devices).
+  or A and B for two-channel devices); a sensor shows its reading instead.
 - **Connect …** buttons (one per device) while nothing is connected (the
   click is the user gesture the Bluetooth picker needs).
 - **Calibrate …** when an e-stim device needs calibration first.
@@ -136,6 +140,8 @@ Shown for interactive scenes, and on any scene while a device is connected
   **Calibrate** link for e-stim devices (highlighted when calibration is
   needed), the driver's own actions and settings panel (TCode: preset and
   axis limits), and for self-timed devices which scene they are playing.
+  A sensor's card shows its reading instead of meters and has no Test or
+  Stop (see *Sensors*).
   **Add another …** adds a device of that kind; **Remove** (on every device
   but the first of a kind, after a confirmation) disconnects it and forgets
   it in this browser.
@@ -244,7 +250,8 @@ kind (two Coyotes, two Lovense toys, two TCode strokers, …).
 - **Own device, own mapping.** Each device remembers its own physical
   device and reconnects only that one: the first under the key used before
   (`lovense.device`, `toysync.coyote-v3.device`, `toysync.tcode.port`,
-  `toysync.piupiu.device`), the others under `<that key>.<device id>`.
+  `toysync.piupiu.device`, `toysync.civet.device`), the others under
+  `<that key>.<device id>`.
   Only the first falls back to a granted device found by its Bluetooth name
   (or TCode Player's remembered port / launcher), and a Coyote only when that
   name is unambiguous: with two granted Coyotes and nothing remembered, the
@@ -269,7 +276,128 @@ kind (two Coyotes, two Lovense toys, two TCode strokers, …).
   device it was and frees it; its calibration stays stored (per physical
   device), scenes keep its saved mapping. The first device of a kind can't
   be removed.
-- Nudges, *Stop*, *Stop all* and the gain reach every device.
+- Nudges, *Stop* and *Stop all* reach every device; the gain reaches the
+  devices that read frames (not TCode or the PiuPiu, which an edging hold
+  stops instead).
+
+## Sensors
+
+Input devices measure instead of outputting. They are devices like the
+others (kind `civet`; connect, rename, add another, remove, reconnect on
+their own), but no script drives them: they have no mapping, no Test and
+nothing to stop, and frames, nudges and the gain never reach them.
+
+**DG-Lab Civet edging sensor** (Bluetooth name `47L124000`, after DG-Lab's
+[published protocol](https://github.com/dungeonlab-open/dglab-bluetooth-protocol/blob/main/civet-edging-sensor/README.md)):
+
+- The Civet measures the air pressure in an inflatable plug, through the
+  three-way connector between plug and pump bulb. Its reading is relative to
+  the surrounding air: about 0 with the plug deflated, the inflation pressure
+  once pumped up, and contractions show as ripples on top of that. DG-Lab's
+  manual recommends inflating to less than 60 kPa: a reading above that
+  gets a warning under the player and on the sensor's card. (The warning
+  goes by the reading, so it is off if you zeroed while inflated.)
+- **Connect** on `/toysync`, in the navbar menu or under the player, and pick
+  `47L124000` in the browser's Bluetooth list. If it isn't listed, close the
+  DG-LAB app and press the sensor's power button five times in a row: the
+  Bluetooth icon on its display turns yellow when it can be found.
+- While connected it reports its pressure every 100 ms. The card on
+  `/toysync` shows the current value in kPa, the battery and a line of the
+  last minute (scaled to what the pressure did in that time); the bar under
+  the player shows the value next to the sensor's name.
+- **Zero pressure** makes the current pressure the new 0. It is meant for a
+  reading that is off 0 with the plug deflated or not attached (a shift in
+  the surrounding air pressure); do it then, not while inflated. Edging
+  doesn't depend on it. **Flip display** turns the sensor's own
+  screen around. **Colour n of 6: next** steps the sensor's indicator to the
+  next of its six colours and remembers the choice for that sensor; DG-Lab
+  documents only value 1 (yellow), so the others are shown by number. All
+  three are also in the navbar menu.
+- If the reports stop while the link is up, the value shows as `– kPa` and
+  the plugin asks the sensor to start again. A dropped link is retried until
+  you press **Disconnect**, **Stop** or **Stop all** (which disconnect a
+  sensor like every other device).
+- **The reading changes nothing while edging is off.** Toy Sync shows it and
+  passes it on: other plugins get every reading as a `toysync:sensor` event
+  and the current value in `toysync:status` (see *Hook contract*). With
+  *Edging* on, or a plugin denying release, it holds the output back.
+
+The Coyote 3.0 is called `47L121000` and uses the same Bluetooth services, so
+its picker lists the Civet too. A Civet picked there is refused with a note,
+and a Coyote never reconnects to a Civet by its name.
+
+## Edging
+
+With a pressure sensor connected, Toy Sync can hold the output back when you
+get close. The method follows the
+[Edge-o-Matic](https://github.com/MausTec/edge-o-matic-3000)'s (reimplemented
+here; an improvement on the older nogasm).
+
+**Arousal.** A contraction shows as a pressure peak. Each peak adds its
+height above the dip before it to an *arousal* score, which fades
+all the time (60 % is left after a second). Peaks smaller than a tenth of
+the threshold are noise; slow drift adds nothing.
+
+**When it applies.** Edging is *armed* while release is denied:
+
+- a plugin says so (`toysync:edging` with `allow: false`, e.g. Skilltree
+  outside a scene's release periods), or
+- no plugin says anything and the **Edging** setting is on.
+
+While every plugin that spoke allows release, edging is off, whatever the
+setting.
+
+**What it does while armed:**
+
+- The output is multiplied by `1 − arousal / threshold`: it weakens as
+  arousal climbs (as a gain, so intensity and channels, never balance or
+  speed; it multiplies with the gain of other plugins).
+- **At the edge** (arousal above *Edging threshold* while the video plays):
+  the output goes to 0 and devices that time their own motion (TCode, PiuPiu)
+  stop, for *Edging cooldown* plus up to 1 s at random. The cooldown starts
+  over for as long as arousal stays above the threshold.
+- Then the output comes back from 0 over *Edging ramp*. Self-timed devices
+  don't read the gain: they resume at full when the hold ends.
+- **A nudge on the way there.** When arousal climbs to *Edging nudge at*
+  (default 80 % of the threshold), devices that have a nudge give one (the
+  e-stim devices' sharp burst at the calibrated nudge level), as a warning
+  before the hold: once per climb, again only after arousal fell back under
+  half that level, and within the usual nudge limits. 100 = only when the
+  edge itself is taken, 0 = no nudge. The hold doesn't silence nudges.
+- **No sensor, no output.** While armed and the sensor gives no reading
+  (not connected, out of range, battery empty), everything is held, and the
+  bar under the player says so. When it returns, the output ramps up again.
+- When release ends while arousal is already over the threshold, the hold
+  applies at once.
+
+Edging only ever lowers the output.
+
+**Orgasm detection.** Independently of all that, a held clench (5 s) or a
+steady rhythm of at least 4 contractions 0.5–1.2 s apart, at high arousal, is
+reported as `toysync:orgasm`, with whether release was allowed.
+
+**Finding your threshold.** The default threshold (4) is a starting point,
+not a measured value. `/toysync` has an *Edging* section with a live arousal
+meter and the highest arousal seen so far:
+
+1. Connect the sensor, then insert and inflate the plug as you will wear it.
+   Zeroing isn't needed: arousal counts changes, not the pressure itself.
+2. Leave edging off, so nothing is held back while you measure.
+3. Press *Reset*, play a scene and stop by hand right before the point of no
+   return, two or three times.
+4. *Highest so far* is the arousal you reach at the edge; *Set threshold*
+   saves 90 % of it as the threshold.
+5. Play with edging on: if it holds without reason (moving or coughing also
+   squeezes the sensor), raise the threshold; if it holds too late, lower it.
+
+Arousal is a score without a unit, not a pressure: it adds up how far each
+contraction rises. The resting
+pressure doesn't enter, but how far the plug is inflated changes how high
+they rise: measure again when that changes, and reset first (going over the edge gives a much higher
+value).
+
+**Batteries.** A connected device at 20 % or less is pointed out under the
+player and on its card, before you press play.
 
 ## How the script becomes output
 
@@ -367,6 +495,11 @@ Settings › Plugins › Toy Sync. All optional.
 | `nudgesPerMinute` | NUMBER | 6 | most nudges in any rolling minute (0–10, 0 = off) |
 | `estimSpeedMinHz` | NUMBER | 10 | e-stim pulse frequency at speed 0 |
 | `estimSpeedMaxHz` | NUMBER | 100 | e-stim pulse frequency at speed 1 (must be above the minimum, else both defaults apply) |
+| `edging` | BOOLEAN | off | hold the output at the edge while no plugin says whether release is allowed (see *Edging*) |
+| `edgingThreshold` | NUMBER | 4 | arousal that counts as the edge (0.2–200) |
+| `edgingNudgePercent` | NUMBER | 80 | arousal, in % of the threshold, at which the approach gets a nudge (100 = at the edge, 0 = none) |
+| `edgingCooldownSec` | NUMBER | 3 | seconds without output after an edge, plus up to 1 s at random |
+| `edgingRampSec` | NUMBER | 30 | seconds back up to full after a hold (0 = at once) |
 | `strength` | NUMBER | 100 | Lovense: 0–100 %, caps everything (levels, pulses, Test) |
 | `minLevel` | NUMBER | 0 | Lovense: 0–20, the lowest level while the script moves |
 | `namePrefix` | STRING | – | Lovense: extra Bluetooth name prefix for the picker |
@@ -428,11 +561,14 @@ count towards the limits.
 window.addEventListener("toysync:status", (e) => {
   const s = e.detail;
   // { devices: [{ instanceId: "coyote-v3" | "coyote-v3:2" | …, name: "Left",
-  //               kind: "lovense" | "coyote-v2" | "coyote-v3" | "tcode" | "piupiu", id,
+  //               kind: "lovense" | "coyote-v2" | "coyote-v3" | "tcode" | "piupiu" | "civet", id,
   //               status: { connection: "disconnected" | "connecting" | "connected" | "error",
-  //                         device?, battery?, message?, output?: { a, b? }, needsCalibration? } }],
+  //                         device?, battery?, message?, output?: { a, b? }, needsCalibration?,
+  //                         sensor?: { pressure: number | null } } }],
   //   frame: { intensity, balance, speed, a?, b?, gain? } | null,   // null = silence
-  //   gain: 0..1 }
+  //   gain: 0..1,
+  //   edging: { armed, phase: "off" | "running" | "cooldown" | "resuming" | "no-sensor",
+  //             arousal, threshold, gain, edges, peak } }
 });
 ```
 
@@ -440,8 +576,53 @@ window.addEventListener("toysync:status", (e) => {
 `instanceId` is the device id (see *Several devices of one kind*), `name`
 its name, `id` the physical device. Dispatched whenever a device's status
 (or name), the gain, or silence/output changes;
-changes of the output alone (frame values, meters) at most 5 times per
-second, the latest always delivered.
+changes of the output alone (frame values, meters, a sensor's reading) at
+most 5 times per second, the latest always delivered. `sensor` is set while
+an input device is connected: `pressure` in kPa, rounded to 0.1, `null`
+before the first reading and when the readings stopped.
+
+**Edging**
+
+```js
+// allow or deny release (true / false); null withdraws what this source said
+window.dispatchEvent(new CustomEvent("toysync:edging", {
+  detail: { source: "skilltree", allow: false },
+}));
+window.addEventListener("toysync:approach", (e) => {
+  // { at, arousal, threshold, share }   arousal reached the nudge level (share of the threshold)
+});
+window.addEventListener("toysync:edge", (e) => {
+  // { at, arousal, threshold, edges }   an edge was taken: the output is held now
+});
+window.addEventListener("toysync:orgasm", (e) => {
+  // { at, allowed: true | false, rhythmic: true | false }
+});
+```
+
+Each `source` keeps one answer. Release is denied (edging armed) while any
+source says `allow: false`, and allowed while all that spoke say `true`; with
+no source, the *Edging* setting decides. `toysync:approach` comes once per
+climb to the nudge level (only for a level between 0 and 100 %, while armed
+and playing), `toysync:edge` once per edge
+(`edges` counts them since edging was armed), `toysync:orgasm` whenever one
+is detected, `allowed` telling whether edging was off at that moment. `at` is
+`performance.now()`. The `edging` part of `toysync:status` says what it is
+doing; a change of its phase or edge count is dispatched right away, the
+moving arousal at the pace of the meters. Edging's factor is part of `gain`.
+
+**Sensor readings**
+
+```js
+window.addEventListener("toysync:sensor", (e) => {
+  // { instanceId: "civet" | "civet:2" | …, name: "DG-Lab Civet", kind: "civet",
+  //   pressure: 7.9,        // kPa, relative to the sensor's zero (two decimals)
+  //   at: 123456.7 }        // performance.now() when it arrived
+});
+```
+
+One event per reading of every connected input device, as it arrives (the
+Civet: 10 per second), not rate-limited. Nothing is dispatched while no
+sensor is connected or its reports have stopped.
 
 **API**
 
@@ -472,7 +653,10 @@ is still dispatched, and `window.stashLovense` (`version: 1`,
   Stop, Stop all, leaving the scene and closing the tab stop them too.
 - **Nudges never escalate.** A nudge is one burst at the calibrated level;
   requests are rate-limited, dropped rather than queued, and never sent
-  without an open scene.
+  without an open scene. The nudge edging gives on the way to an edge goes through the
+  same limits.
+- **Edging only lowers.** A sensor reading never raises the output, and
+  while edging is armed without a reading, nothing outputs.
 - **E-stim: below the waist only.** Never place electrodes across the chest,
   near the heart, on the head or neck. Not with a pacemaker, heart condition,
   epilepsy or during pregnancy. Start low.
@@ -484,7 +668,8 @@ is still dispatched, and `window.stashLovense` (`version: 1`,
 
 ## For driver authors
 
-Drivers implement `ToyDevice` (and, for e-stim, `CalibratableDevice`) from
+Drivers implement `ToyDevice` (and, for e-stim, `CalibratableDevice`; for
+sensors, `SensorDevice`) from
 `src/devices/types.ts` and register a factory once at import time:
 
 ```ts
@@ -530,6 +715,16 @@ hold the shared e-stim maths and storage.
 | `preview` (React component, props `{ device, program }`) | rendered in the device's section of the Interactive tab (`program` is the device's `DeviceProgram` or null) |
 | `testChannel(channelId)` | the Interactive tab's per-channel Test button; without it the button calls `test()` |
 | `forget()` | removing a device on `/toysync`: drop the remembered physical device (called after `disconnect()`, before `dispose()`) |
+
+**Input devices** (`sensor: true`, `SensorDevice`; `src/civet/` is one)
+measure instead of outputting. They implement `reading()` (the last
+`{ pressure, at }`, undefined without one) and `onReading(cb)` (every
+reading as it arrives), and put the value for display into
+`status().sensor` a few times per second at most. The manager passes every
+reading on (`onReading`, labelled with the device; the hook dispatches it as
+`toysync:sensor`); `drive()`, `nudge()`, `test()` and `stopNow()` do nothing,
+no frames are made for them, and the pages show the reading instead of
+meters, Test, Stop and mapping rows (`isSensor()` in `src/devices/sensor.ts`).
 
 **Self-timed devices** (`selfTimed: true`, `SelfTimedDevice`) time their own
 output (TCode sends every 10–20 ms) and never get frames. Instead the manager

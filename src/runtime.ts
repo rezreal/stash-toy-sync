@@ -5,6 +5,8 @@
 // (stash keeps the scene player mounted across scenes) and are shared with
 // the hook contract, the scene tab, the navbar menu and the pages.
 import { createDeviceManager, type DeviceManager } from "./devices/manager.ts";
+import { createEdgingController, SENSOR_STALE_MS, type EdgingController } from "./edging/controller.ts";
+import { knockOnEdge } from "./edging/knock.ts";
 import type { DriverBaseContext } from "./devices/registry.ts";
 import type { LovenseToy } from "./lovense/toy.ts";
 import { createSceneBinder, type SceneBinder } from "./mapping/binder.ts";
@@ -25,6 +27,8 @@ export interface Runtime {
   manager: DeviceManager;
   gains: GainCombiner;
   engine: SyncEngine;
+  /** holds the output at the edge from a pressure sensor's readings (src/edging/controller.ts) */
+  edging: EdgingController;
   /** the nudge limits of the hook contract (cooldown, per minute, scene open) */
   nudges: NudgeLimiter;
   /** the scene open in the player, and the last one */
@@ -40,6 +44,9 @@ export interface Runtime {
   /** the first Lovense instance, when registered (legacy status and the deprecated window.stashLovense) */
   lovense(): LovenseToy | undefined;
 }
+
+/** the name of edging's factor among the gain sources */
+export const EDGING_GAIN_SOURCE = "toysync.edging";
 
 let runtime: Runtime | undefined;
 
@@ -60,7 +67,33 @@ export function getRuntime(): Runtime {
   const clock = createVideoClock({ getters: playerGetters(), latencyMs: () => settings.get().latencyMs });
   const sceneMaps = createSceneMapStore({ saveField: (id, value) => saveSceneCustomField(id, SCENE_FIELD, value) });
   const binder = createSceneBinder({ manager, engine, store: sceneMaps, settings, clock, gain: () => gains.gain() });
+  // Edging: the sensor's readings in; its factor out as a gain source of its
+  // own, and a hold for the devices the gain doesn't reach (self-timed ones).
+  const edging = createEdgingController({
+    now: defaultNow,
+    timers: GLOBAL_TIMERS,
+    settings: () => {
+      const s = settings.get();
+      return { enabled: s.edging, threshold: s.edgingThreshold, cooldownMs: s.edgingCooldownSec * 1000, rampMs: s.edgingRampSec * 1000, nudgeShare: s.edgingNudgePercent / 100 };
+    },
+    playing: () => clock.playing(),
+    setGain: (g) => gains.set(EDGING_GAIN_SOURCE, g),
+    setHeld: (held) => manager.setHeld(held),
+  });
+  // one sensor feeds it: the first that reports, until it has been silent for a while
+  let sensor: string | undefined;
+  let sensorAt = -Infinity;
+  manager.onReading((e) => {
+    if (sensor !== e.instanceId && e.at - sensorAt <= SENSOR_STALE_MS) return;
+    sensor = e.instanceId;
+    sensorAt = e.at;
+    edging.reading(e.pressure, e.at);
+  });
+  // getting close while release is denied gets a nudge (within the nudge limits)
+  knockOnEdge({ edging, share: () => settings.get().edgingNudgePercent / 100, nudges, nudgeAll: () => manager.nudgeAll(), sceneOpen: () => scene.open() !== undefined });
+  edging.refresh();
   settings.onChange((s) => {
+    edging.refresh();
     engine.setSettings(s);
     nudges.setLimits({ cooldownMs: s.nudgeCooldownSec * 1000, perMinute: s.nudgesPerMinute });
   });
@@ -71,6 +104,7 @@ export function getRuntime(): Runtime {
     manager,
     gains,
     engine,
+    edging,
     nudges,
     scene,
     clock,

@@ -20,6 +20,11 @@ describe("parseSettings", () => {
       nudgesPerMinute: 6,
       estimSpeedMinHz: 10,
       estimSpeedMaxHz: 100,
+      edging: false,
+      edgingNudgePercent: 80,
+      edgingThreshold: 4,
+      edgingCooldownSec: 3,
+      edgingRampSec: 30,
     });
   });
 

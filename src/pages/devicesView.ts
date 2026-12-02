@@ -91,8 +91,21 @@ export function settingsRows(s: Settings): [string, string][] {
     ["Axis mapping", s.axisMap || "auto-detect"],
     ["Nudges", s.nudgesPerMinute === 0 ? "off" : `at most 1 per ${s.nudgeCooldownSec} s and ${s.nudgesPerMinute} per minute`],
     ["E-stim frequency range", `${s.estimSpeedMinHz}–${s.estimSpeedMaxHz} Hz`],
+    [
+      "Edging",
+      s.edging
+        ? `on: edge at arousal ${s.edgingThreshold}, ${edgingNudgeText(s.edgingNudgePercent)}, ${s.edgingCooldownSec} s cooldown, ${s.edgingRampSec} s back up`
+        : `off unless a plugin denies release (edge at arousal ${s.edgingThreshold}, ${edgingNudgeText(s.edgingNudgePercent)})`,
+    ],
     ["Lovense strength", `${s.strength} %`],
     ["Lovense minimum level", String(s.minLevel)],
     ["Lovense name filter", s.namePrefix || "—"],
   ];
+}
+
+/** where the edging nudge comes, in words */
+export function edgingNudgeText(percent: number): string {
+  if (!(percent > 0)) return "no nudge";
+  if (percent >= 100) return "nudge at the edge";
+  return `nudge at ${percent} % of it`;
 }
