@@ -114,3 +114,18 @@ describe("fileKeyOf", () => {
     assert.equal(fileKeyOf(undefined), "default");
   });
 });
+
+describe("a scene's edging overrides", () => {
+  it("reads the slowest playback rate leniently and keeps it through compact and serialize", () => {
+    const m = parseSceneMap({ v: 1, offsetMs: 0, devices: {}, edging: { slowest: "0.32", other: 1 } })!;
+    assert.deepEqual(m.edging, { slowest: 0.3 });
+    assert.equal(isEmptySceneMap(m), false, "an override alone is worth saving");
+    assert.equal(serializeSceneMap(m), '{"v":1,"offsetMs":0,"devices":{},"edging":{"slowest":0.3}}');
+    assert.deepEqual(parseSceneMap({ edging: { slowest: 0 } })!.edging, { slowest: 0 }, "0 = pause");
+    assert.deepEqual(parseSceneMap({ edging: { slowest: 3 } })!.edging, { slowest: 1 }, "1 or more = no slowdown");
+    assert.deepEqual(parseSceneMap({ edging: { slowest: 0.02 } })!.edging, { slowest: 0.1 });
+    assert.equal(parseSceneMap({ edging: { slowest: "fast" } })!.edging, undefined);
+    assert.equal(parseSceneMap({ edging: "x" })!.edging, undefined);
+    assert.equal(compactSceneMap({ ...emptySceneMap(), edging: {} }).edging, undefined);
+  });
+});

@@ -25,10 +25,14 @@ export interface VideoLike {
   seeking: boolean;
   readyState: number;
   currentTime: number;
+  /** 1 = normal speed */
+  playbackRate?: number;
 }
 
 export interface PlayerLike {
   currentTime(): number;
+  /** video.js: the rate (no argument) */
+  playbackRate?(): number;
   paused(): boolean;
   ended(): boolean;
   seeking?(): boolean;
@@ -71,10 +75,25 @@ export function findVideo(root: RootLike | null): VideoLike | null {
   return (root.querySelector("video") as VideoLike | null) ?? null;
 }
 
+const goodRate = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+
+/** the playback rate (1 = normal speed) of a video and its player; 1 when there is none */
+export function rateOf(video: VideoLike | null, player: PlayerLike | null): number {
+  if (player && typeof player.playbackRate === "function") {
+    try {
+      const r = player.playbackRate();
+      if (goodRate(r)) return r;
+    } catch {
+      // a player between dispose and removal: the element's rate stands
+    }
+  }
+  return goodRate(video?.playbackRate) ? video.playbackRate : 1;
+}
+
 /** playing = not paused, not ended, not seeking, with data to play; time from video.js when possible */
 export function readPlayback(root: RootLike | null, getters: (() => unknown)[] = []): PlaybackState {
   const video = findVideo(root);
-  if (!video) return { playing: false, timeSec: 0 };
+  if (!video) return { playing: false, timeSec: 0, rate: 1 };
   const player = findPlayer(root, getters);
   let timeSec = video.currentTime;
   let playing = !video.paused && !video.ended && !video.seeking && video.readyState >= HAVE_FUTURE_DATA;
@@ -86,6 +105,7 @@ export function readPlayback(root: RootLike | null, getters: (() => unknown)[] =
       // a player between dispose and removal: the element's view stands
     }
   }
-  if (!Number.isFinite(timeSec)) return { playing: false, timeSec: 0 };
-  return { playing, timeSec };
+  const rate = rateOf(video, player);
+  if (!Number.isFinite(timeSec)) return { playing: false, timeSec: 0, rate };
+  return { playing, timeSec, rate };
 }

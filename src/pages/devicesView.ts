@@ -1,4 +1,5 @@
 // What the devices page shows, as plain data. Pure, tested.
+import { slowestText } from "../edging/view.ts";
 import type { DeviceEntry } from "../devices/manager.ts";
 import type { Calibration, ChannelCalibration, DeviceKind, DeviceStatus } from "../devices/types.ts";
 import type { AxisTarget } from "../sync/axes.ts";
@@ -93,9 +94,7 @@ export function settingsRows(s: Settings): [string, string][] {
     ["E-stim frequency range", `${s.estimSpeedMinHz}–${s.estimSpeedMaxHz} Hz`],
     [
       "Edging",
-      s.edging
-        ? `on: edge at arousal ${s.edgingThreshold}, ${edgingNudgeText(s.edgingNudgePercent)}, ${s.edgingCooldownSec} s cooldown, ${s.edgingRampSec} s back up`
-        : `off unless a plugin denies release (edge at arousal ${s.edgingThreshold}, ${edgingNudgeText(s.edgingNudgePercent)})`,
+      `${s.edgingTag ? `in scenes tagged “${s.edgingTag}”` : "only in scenes that switch it on"}: edge at arousal ${s.edgingThreshold}, ${edgingNudgeText(s.edgingNudgePercent)}, ${slowestText(s.edgingSlowest)}, ${s.edgingCooldownSec} s cooldown, ${s.edgingRampSec} s back up`,
     ],
     ["Lovense strength", `${s.strength} %`],
     ["Lovense minimum level", String(s.minLevel)],

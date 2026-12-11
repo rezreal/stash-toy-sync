@@ -99,6 +99,12 @@ A tab next to stash's own scene tabs. For the open scene:
   follows the video.
 - **Scene offset (ms)**: shifts the script against the video for this scene
   (positive = devices run earlier; adds to *Latency compensation*).
+- **Edging**: whether this scene is an edging scene: by the *Edging tag*
+  (default), or on / off in this scene whatever its tags say. The line next
+  to it says which applies and why.
+- **Edging slowdown**: how far this scene's video slows down near the edge
+  (see *Edging*): the plugin setting, no slowdown, a slowest speed from 0.75×
+  to 0.1×, or pause at the edge. Saved with the mapping.
 - Per device that outputs (connected or not; two Coyotes are two sections,
   by name; sensors have nothing to map and aren't listed), its
   state, live output meters, Connect / Disconnect, its preview (TCode: the 3D
@@ -200,7 +206,8 @@ edit by hand:
     "lovense":   { "mapping": { "stroke": { "target": "intensity", "min": 10, "max": 70 } } },
     "tcode":     { "mapping": { "pitch": { "target": "R2", "invert": true, "min": 20, "max": 80 },
                                 "surge": { "target": "off" } },
-                   "options": { "generate": "gentle" } } } }
+                   "options": { "generate": "gentle" } } },
+  "edging": { "enabled": true, "slowest": 0.3 } }
 ```
 
 - `devices` is keyed by device id: the kind for the first device of a kind
@@ -216,6 +223,12 @@ edit by hand:
 - `options` holds per-scene options of a device (TCode: `generate`, the
   per-scene *Fill in missing axes* level). The tab shows them read-only.
 - `offsetMs` is the scene offset.
+- `edging` (optional) overrides edging for this scene: `enabled` switches
+  edging on or off here whatever the scene's tags say (absent = by the
+  *Edging tag*); `slowest` is the
+  slowest playback speed at the edge (1 = no slowdown in this scene, 0 =
+  pause at the edge, else 0.1–1). Without it, the *Edging slowdown* setting
+  applies.
 
 **Migration from TCode Player.** When a scene has no `toysync_map` but a
 `tcode_map`, it is converted when read (in memory): its per-channel
@@ -319,8 +332,8 @@ nothing to stop, and frames, nudges and the gain never reach them.
   sensor like every other device).
 - **The reading changes nothing while edging is off.** Toy Sync shows it and
   passes it on: other plugins get every reading as a `toysync:sensor` event
-  and the current value in `toysync:status` (see *Hook contract*). With
-  *Edging* on, or a plugin denying release, it holds the output back.
+  and the current value in `toysync:status` (see *Hook contract*). In an
+  edging scene (see *Edging*) it holds the output back.
 
 The Coyote 3.0 is called `47L121000` and uses the same Bluetooth services, so
 its picker lists the Civet too. A Civet picked there is refused with a note,
@@ -338,14 +351,18 @@ height above the dip before it to an *arousal* score, which fades
 all the time (60 % is left after a second). Peaks smaller than a tenth of
 the threshold are noise; slow drift adds nothing.
 
-**When it applies.** Edging is *armed* while release is denied:
+**When it applies.** Only in *edging scenes*, while one plays:
 
-- a plugin says so (`toysync:edging` with `allow: false`, e.g. Skilltree
-  outside a scene's release periods), or
-- no plugin says anything and the **Edging** setting is on.
+- a scene tagged with the **Edging tag** (default `edging`; its name or an
+  alias, case ignored; empty = no scene by tag), unless
+- the scene's own *Interactive* tab says otherwise: **Edging** "On in this
+  scene" or "Off in this scene" wins over the tag (saved in `toysync_map`).
 
-While every plugin that spoke allows release, edging is off, whatever the
-setting.
+Outside an edging scene edging is off, whatever other plugins say. In an
+edging scene it is *armed* (release denied), unless a plugin says otherwise:
+while every plugin that spoke allows release (`toysync:edging` with
+`allow: true`, e.g. Skilltree during a scene's release periods), it is off;
+one `allow: false` is enough to arm it again.
 
 **What it does while armed:**
 
@@ -364,13 +381,26 @@ setting.
   before the hold: once per climb, again only after arousal fell back under
   half that level, and within the usual nudge limits. 100 = only when the
   edge itself is taken, 0 = no nudge. The hold doesn't silence nudges.
+- **Slowing down on the way there.** From the approach (the *Edging nudge
+  at* level; at 80 % of the threshold when that is 0 or 100) the video slows
+  down as arousal climbs, down to *Edging slowdown* (default 0.5×) at the
+  threshold. It stays there during the cooldown and comes back up to your
+  speed with the output over *Edging ramp*. Every device follows the video's
+  time, so strokers move slower, and speed-based output (vibration in speed
+  mode, e-stim frequency) follows the slowed stroke too. The speed changes in
+  steps of 0.05, at most 1× per second. It is a factor on the speed you chose
+  in the player's menu; a speed you pick in between becomes the new base.
+  With 0 the approach slows to 0.25× and the video pauses at the edge; it
+  plays on when the ramp starts (if you press play during that pause, it
+  stays playing). A scene can choose its own value in its *Interactive* tab.
+  Below about 0.5× the browser may mute the sound.
 - **No sensor, no output.** While armed and the sensor gives no reading
   (not connected, out of range, battery empty), everything is held, and the
   bar under the player says so. When it returns, the output ramps up again.
 - When release ends while arousal is already over the threshold, the hold
   applies at once.
 
-Edging only ever lowers the output.
+Edging only ever lowers the output and the playback speed.
 
 **Orgasm detection.** Independently of all that, a held clench (5 s) or a
 steady rhythm of at least 4 contractions 0.5–1.2 s apart, at high arousal, is
@@ -382,12 +412,13 @@ meter and the highest arousal seen so far:
 
 1. Connect the sensor, then insert and inflate the plug as you will wear it.
    Zeroing isn't needed: arousal counts changes, not the pressure itself.
-2. Leave edging off, so nothing is held back while you measure.
+2. Measure in a scene without the edging tag (or switch edging off in its
+   *Interactive* tab), so nothing is held back while you measure.
 3. Press *Reset*, play a scene and stop by hand right before the point of no
    return, two or three times.
 4. *Highest so far* is the arousal you reach at the edge; *Set threshold*
    saves 90 % of it as the threshold.
-5. Play with edging on: if it holds without reason (moving or coughing also
+5. Play an edging scene: if it holds without reason (moving or coughing also
    squeezes the sensor), raise the threshold; if it holds too late, lower it.
 
 Arousal is a score without a unit, not a pressure: it adds up how far each
@@ -464,7 +495,9 @@ second.
 
 **Latency:** the script is read *Latency compensation* ms plus the scene
 offset ahead of the video (positive values make the devices run earlier, to
-make up for Bluetooth lag).
+make up for Bluetooth lag). The latency is real time: while the video plays
+slower (edging's slowdown, or your own speed setting), it covers that much
+less script time, so the devices stay on the picture.
 
 **Lovense:** level = round(20 × intensity × Strength), clamped to 0–20. With a
 *Minimum level*, any intensity above 0 gives at least that level (never above
@@ -495,8 +528,9 @@ Settings › Plugins › Toy Sync. All optional.
 | `nudgesPerMinute` | NUMBER | 6 | most nudges in any rolling minute (0–10, 0 = off) |
 | `estimSpeedMinHz` | NUMBER | 10 | e-stim pulse frequency at speed 0 |
 | `estimSpeedMaxHz` | NUMBER | 100 | e-stim pulse frequency at speed 1 (must be above the minimum, else both defaults apply) |
-| `edging` | BOOLEAN | off | hold the output at the edge while no plugin says whether release is allowed (see *Edging*) |
+| `edgingTag` | STRING | `edging` | the tag (name or alias, case ignored) that makes a scene an edging scene; empty = none (a scene can still switch edging on in its *Interactive* tab) |
 | `edgingThreshold` | NUMBER | 4 | arousal that counts as the edge (0.2–200) |
+| `edgingSlowest` | NUMBER | 0.5 | slowest playback speed at the edge (1 = no slowdown, 0 = pause at the edge, else 0.1–1); a scene's `toysync_map` can override it |
 | `edgingNudgePercent` | NUMBER | 80 | arousal, in % of the threshold, at which the approach gets a nudge (100 = at the edge, 0 = none) |
 | `edgingCooldownSec` | NUMBER | 3 | seconds without output after an edge, plus up to 1 s at random |
 | `edgingRampSec` | NUMBER | 30 | seconds back up to full after a hold (0 = at once) |
@@ -568,7 +602,8 @@ window.addEventListener("toysync:status", (e) => {
   //   frame: { intensity, balance, speed, a?, b?, gain? } | null,   // null = silence
   //   gain: 0..1,
   //   edging: { armed, phase: "off" | "running" | "cooldown" | "resuming" | "no-sensor",
-  //             arousal, threshold, gain, edges, peak } }
+  //             arousal, threshold, gain, edges, peak, rate } }
+  //   rate: the factor edging puts on the playback speed (1 = none, 0 = paused at the edge)
 });
 ```
 
@@ -599,9 +634,11 @@ window.addEventListener("toysync:orgasm", (e) => {
 });
 ```
 
-Each `source` keeps one answer. Release is denied (edging armed) while any
-source says `allow: false`, and allowed while all that spoke say `true`; with
-no source, the *Edging* setting decides. `toysync:approach` comes once per
+Each `source` keeps one answer. It matters only in an edging scene (tagged
+with *Edging tag*, or switched on in the scene's *Interactive* tab; outside
+one nothing is armed): there release is denied (edging armed) while any
+source says `allow: false` or no source has spoken, and allowed while all
+that spoke say `true`. `toysync:approach` comes once per
 climb to the nudge level (only for a level between 0 and 100 %, while armed
 and playing), `toysync:edge` once per edge
 (`edges` counts them since edging was armed), `toysync:orgasm` whenever one
@@ -739,7 +776,10 @@ applied and its `inverted` flag kept as `inverted`; embedded axes with their
 own range/inverted applied by the parser), `mapping` the device's effective
 mapping without the channels that are off. `clock` is a `PlaybackClock`:
 `scriptMs()` = video time (video.js time when available) × 1000 + scene offset
-+ *Latency compensation*, undefined without a video; `playing()`; and
++ *Latency compensation* × rate, undefined without a video; `rate()`, the
+playback rate (1 = normal; edging slows the video down; script time then
+passes `rate` times as fast as real time, so a driver that extrapolates
+between reads or looks a fixed real time ahead multiplies by it); `playing()`; and
 `onChange(cb)` with `play`, `pause` (also on waiting), `seek` (also when the
 scene offset changes), `ended` and `scene`. It is cheap to call at 100 Hz.
 `stopNow()`, `nudge()`, `test()` and `disconnect()` reach self-timed devices

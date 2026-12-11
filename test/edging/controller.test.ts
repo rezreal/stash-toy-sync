@@ -8,20 +8,23 @@ import {
   createEdgingController,
   HOLDOFF_MS,
   SENSOR_STALE_MS,
+  PAUSE_APPROACH_RATE,
   REARM_SHARE,
+  slowestOf,
   type ApproachEvent,
   type EdgeEvent,
   type EdgingSettings,
   type OrgasmEvent,
 } from "../../src/edging/controller.ts";
-import { arousalShare, edgingNote, suggestedThreshold } from "../../src/edging/view.ts";
+import { arousalShare, edgingNote, slowestOptions, slowestText, suggestedThreshold } from "../../src/edging/view.ts";
 import { FakeClock } from "../fakes/clock.ts";
 
 function rig(initial: Partial<EdgingSettings> = {}, random = 0) {
   const clock = new FakeClock();
-  let settings: EdgingSettings = { enabled: true, threshold: 4, cooldownMs: 3000, rampMs: 10_000, nudgeShare: 1, ...initial };
+  let settings: EdgingSettings = { active: true, threshold: 4, cooldownMs: 3000, rampMs: 10_000, nudgeShare: 1, slowest: 1, ...initial };
   let playing = true;
   const gains: (number | null)[] = [];
+  const rates: (number | null)[] = [];
   const holds: boolean[] = [];
   const c = createEdgingController({
     now: clock.now,
@@ -31,6 +34,9 @@ function rig(initial: Partial<EdgingSettings> = {}, random = 0) {
     playing: () => playing,
     setGain: (g) => {
       if (gains.at(-1) !== g) gains.push(g);
+    },
+    setRate: (r) => {
+      if (rates.at(-1) !== r) rates.push(r);
     },
     setHeld: (h) => {
       if (holds.at(-1) !== h) holds.push(h);
@@ -54,7 +60,7 @@ function rig(initial: Partial<EdgingSettings> = {}, random = 0) {
   /** one contraction of `height` kPa */
   const squeeze = (height: number) => feed([1, 1 + height / 2, 1 + height, 1 + height / 2, 1]);
   return {
-    clock, c, gains, holds, edges, approaches, orgasms, feed, calm, squeeze,
+    clock, c, gains, rates, holds, edges, approaches, orgasms, feed, calm, squeeze,
     set: (patch: Partial<EdgingSettings>) => {
       settings = { ...settings, ...patch };
       c.refresh();
@@ -66,8 +72,8 @@ function rig(initial: Partial<EdgingSettings> = {}, random = 0) {
 }
 
 describe("edging: when it applies", () => {
-  it("is off without the setting and without a plugin, and puts no gain on the output", () => {
-    const r = rig({ enabled: false });
+  it("is off outside an edging scene, and puts no gain on the output", () => {
+    const r = rig({ active: false });
     r.c.refresh();
     r.squeeze(6);
     assert.equal(r.c.status().armed, false);
@@ -78,27 +84,27 @@ describe("edging: when it applies", () => {
     assert.equal(r.clock.pending, 0, "no timer while off");
   });
 
-  it("is armed by the setting, by a plugin that denies release, and off while every plugin allows it", () => {
-    const r = rig({ enabled: false });
+  it("is armed in an edging scene unless the plugins that spoke allow release, and never outside one", () => {
+    const r = rig({ active: false });
     r.calm(300);
     assert.equal(r.c.setAllow("skilltree", false), true);
-    assert.equal(r.c.status().armed, true);
+    assert.equal(r.c.status().armed, false, "outside an edging scene a plugin's denial arms nothing");
+    r.set({ active: true });
+    assert.equal(r.c.status().armed, true, "what it said applies once the scene is an edging scene");
     r.c.setAllow("skilltree", true);
-    assert.equal(r.c.status().armed, false);
-    r.set({ enabled: true });
-    assert.equal(r.c.status().armed, false, "what the plugin says wins over the setting");
+    assert.equal(r.c.status().armed, false, "a plugin allows release for a while");
     r.c.setAllow("other", false);
     assert.equal(r.c.status().armed, true, "one denial is enough");
     r.c.setAllow("other", null);
     r.c.setAllow("skilltree", null);
-    assert.equal(r.c.status().armed, true, "nobody speaks: the setting decides");
-    r.set({ enabled: false });
+    assert.equal(r.c.status().armed, true, "nobody speaks: denied in an edging scene");
+    r.set({ active: false });
     assert.equal(r.c.status().armed, false);
     assert.equal(r.gain(), null);
   });
 
   it("rejects requests without a source or a yes / no", () => {
-    const r = rig({ enabled: false });
+    const r = rig({ active: false });
     assert.equal(r.c.setAllow("", false), false);
     assert.equal(r.c.setAllow(undefined, false), false);
     assert.equal(r.c.setAllow("x", "no"), false);
@@ -195,13 +201,13 @@ describe("edging: the output", () => {
     assert.equal(r.gain(), 0);
     assert.equal(r.held(), true);
     assert.equal(edgingNote(r.c.status())!.attention, true);
-    r.set({ enabled: false });
+    r.set({ active: false });
     assert.equal(r.held(), false);
     assert.equal(r.gain(), null);
   });
 
   it("applies at once when release ends while already over the edge", () => {
-    const r = rig({ enabled: false });
+    const r = rig();
     r.c.setAllow("skilltree", true);
     r.calm(500);
     r.squeeze(6);
@@ -221,14 +227,14 @@ describe("edging: the output", () => {
     r.squeeze(6);
     assert.deepEqual(r.edges.map((e) => e.edges), [1, 2]);
     assert.equal(r.c.status().edges, 2);
-    r.set({ enabled: false });
+    r.set({ active: false });
     r.calm(8000);
-    r.set({ enabled: true });
+    r.set({ active: true });
     assert.equal(r.c.status().edges, 0);
   });
 
   it("reports an orgasm with whether it was allowed", () => {
-    const r = rig({ enabled: false });
+    const r = rig({ active: false });
     r.calm(3000);
     for (let i = 0; i < 8; i++) r.feed([3.5, 4.5, 6, 4.5, 3.5, 3.5, 3.5, 3.5]);
     assert.equal(r.orgasms.length, 1);
@@ -250,7 +256,7 @@ describe("edging: the output", () => {
 });
 
 describe("edging in words", () => {
-  const base = { armed: true, arousal: 1, threshold: 4, gain: 0.75, edges: 0, peak: 1 } as const;
+  const base = { armed: true, arousal: 1, threshold: 4, gain: 0.75, edges: 0, peak: 1, rate: 1 } as const;
   it("says what it is doing", () => {
     assert.equal(edgingNote(undefined), undefined);
     assert.equal(edgingNote({ ...base, armed: false, phase: "off" }), undefined);
@@ -296,7 +302,7 @@ describe("the approach to an edge", () => {
     paused.calm(500);
     paused.squeeze(8);
     assert.equal(paused.approaches.length, 0);
-    const off = rig({ threshold: 10, nudgeShare: 0.5, enabled: false });
+    const off = rig({ threshold: 10, nudgeShare: 0.5, active: false });
     off.calm(500);
     off.squeeze(8);
     assert.equal(off.approaches.length, 0);
@@ -305,7 +311,7 @@ describe("the approach to an edge", () => {
 
 describe("the highest arousal", () => {
   it("is kept, also while edging is off, until it is reset", () => {
-    const r = rig({ enabled: false, threshold: 10 });
+    const r = rig({ active: false, threshold: 10 });
     r.calm(500);
     r.squeeze(6);
     const peak = r.c.status().peak;
@@ -322,5 +328,108 @@ describe("the highest arousal", () => {
     assert.equal(suggestedThreshold(6.04, 0.2, 200), 5.4);
     assert.equal(suggestedThreshold(0.2, 0.2, 200), 0.2);
     assert.equal(suggestedThreshold(1000, 0.2, 200), 200);
+  });
+});
+
+describe("slowing down near the edge", () => {
+  const minOf = (xs: (number | null)[]) => Math.min(...xs.filter((x): x is number => x !== null));
+
+  it("eases the video from 1 toward the slowest rate as arousal approaches the threshold", () => {
+    const r = rig({ threshold: 10, nudgeShare: 0.5, slowest: 0.5 });
+    r.calm(500);
+    assert.equal(r.c.status().rate, 1, "calm: full speed");
+    r.squeeze(4); // arousal 4: under the approach level (5)
+    assert.equal(r.c.status().rate, 1);
+    r.squeeze(4); // arousal about 6.4..8: well into the approach
+    r.calm(300);
+    const rate = r.c.status().rate;
+    assert.ok(rate < 1 && rate > 0.5, String(rate));
+    assert.equal(r.edges.length, 0);
+    // calm again: back to full speed
+    r.calm(10_000);
+    assert.equal(r.c.status().rate, 1);
+  });
+
+  it("holds the slowest rate through the cooldown and ramps it back with the output", () => {
+    const r = rig({ threshold: 4, slowest: 0.5, cooldownMs: 3000, rampMs: 10_000 });
+    r.calm(500);
+    r.squeeze(6);
+    assert.equal(r.edges.length, 1);
+    r.calm(1000);
+    assert.equal(r.c.status().phase, "cooldown");
+    assert.equal(r.c.status().rate, 0.5);
+    r.calm(3000);
+    assert.equal(r.c.status().phase, "resuming");
+    const early = r.c.status().rate;
+    assert.ok(early >= 0.5 && early < 0.7, String(early));
+    r.calm(6000);
+    const later = r.c.status().rate;
+    assert.ok(later > early && later < 1, String(later));
+    r.calm(5000);
+    assert.equal(r.c.status().rate, 1);
+    assert.ok(minOf(r.rates) >= 0.5);
+  });
+
+  it("changes the rate at most 1 per second, in steps of 0.05", () => {
+    const r = rig({ threshold: 4, slowest: 0.1, cooldownMs: 1000, rampMs: 0 });
+    r.calm(500);
+    r.squeeze(6);
+    const seen = r.rates.filter((x): x is number => x !== null);
+    for (let i = 1; i < seen.length; i++) assert.ok(Math.abs(seen[i]! - seen[i - 1]!) <= 0.1 + 1e-9, `${seen[i - 1]} -> ${seen[i]}`);
+    for (const x of seen) assert.equal(Math.round(x * 20) / 20, x);
+  });
+
+  it("pauses at the edge with slowest 0, slowing to PAUSE_APPROACH_RATE before", () => {
+    const r = rig({ threshold: 10, nudgeShare: 0.5, slowest: 0, cooldownMs: 2000, rampMs: 4000 });
+    r.calm(500);
+    r.squeeze(4);
+    r.squeeze(4);
+    r.calm(300);
+    assert.ok(r.c.status().rate > PAUSE_APPROACH_RATE && r.c.status().rate < 1);
+    r.squeeze(12);
+    assert.equal(r.edges.length, 1);
+    r.calm(200);
+    assert.equal(r.c.status().rate, 0, "paused");
+    r.setPlaying(false); // the video is paused now
+    r.calm(4000);
+    assert.equal(r.c.status().phase, "resuming");
+    assert.ok(r.c.status().rate >= PAUSE_APPROACH_RATE, "resumes slow, not paused");
+  });
+
+  it("leaves the speed alone with slowest 1, without a sensor and while off", () => {
+    const none = rig({ threshold: 4, slowest: 1 });
+    none.calm(500);
+    none.squeeze(6);
+    assert.equal(none.edges.length, 1);
+    assert.ok(none.rates.every((x) => x === 1 || x === null));
+    const lost = rig({ threshold: 4, slowest: 0.5 });
+    lost.calm(500);
+    lost.clock.advance(5000);
+    assert.equal(lost.c.status().phase, "no-sensor");
+    assert.equal(lost.c.status().rate, 1);
+    const off = rig({ active: false, slowest: 0.5 });
+    off.calm(500);
+    off.squeeze(6);
+    assert.ok(off.rates.every((x) => x === null), "never touches the speed");
+  });
+
+  it("reads the slowest value and says it in words", () => {
+    assert.equal(slowestOf(2), 1);
+    assert.equal(slowestOf(Number.NaN), 1);
+    assert.equal(slowestOf(-1), 0);
+    assert.equal(slowestOf(0.01), 0.0625);
+    assert.equal(slowestText(1), "no slowdown");
+    assert.equal(slowestText(0), "pause at the edge");
+    assert.equal(slowestText(0.5), "slows to 0.5×");
+    const opts = slowestOptions(0.5, 0.4);
+    assert.equal(opts[0]!.value, "");
+    assert.equal(opts[0]!.label, "Plugin setting (slows to 0.5×)");
+    assert.ok(opts.some((o) => o.value === "0.4"), "the scene's own value is offered");
+    assert.equal(opts.at(-1)!.label, "Pause at the edge");
+  });
+
+  it("is in the status line", () => {
+    assert.equal(edgingNote({ armed: true, phase: "running", arousal: 3, threshold: 4, gain: 0.25, edges: 0, peak: 3, rate: 0.6 })!.text, "Edging: arousal 75 % of the edge, video at 60 %.");
+    assert.equal(edgingNote({ armed: true, phase: "cooldown", arousal: 5, threshold: 4, gain: 0, edges: 1, peak: 5, rate: 0 })!.text, "Edging: at the edge, holding, video paused (1 edge).");
   });
 });

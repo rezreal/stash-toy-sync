@@ -10,6 +10,8 @@ export interface SceneInfo {
   title?: string;
   interactive: boolean;
   scriptState: ScriptState;
+  /** the scene's tag names and their aliases, as stash sends them (for the edging tag) */
+  tags?: string[];
   /** what drives what, once the script is loaded */
   mapping?: EffectiveMapping;
 }

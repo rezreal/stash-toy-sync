@@ -51,6 +51,8 @@ export interface PlaybackState {
   playing: boolean;
   /** the video's current time in seconds */
   timeSec: number;
+  /** the playback rate, 1 = normal speed (default 1) */
+  rate?: number;
 }
 
 export interface FrameOutput {
@@ -119,6 +121,11 @@ export const TEST_INTENSITY = 0.5;
 export const TEST_MS = 1000;
 /** smoothing of the speed part of the frame (light: e-stim frequency may follow quickly) */
 export const SPEED_SMOOTHING_MS = 60;
+
+/** a usable playback rate from a playback state (1 when it has none) */
+export function playbackRate(p: PlaybackState): number {
+  return typeof p.rate === "number" && Number.isFinite(p.rate) && p.rate > 0 ? p.rate : 1;
+}
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : Number.isFinite(v) ? v : 0);
 
@@ -207,9 +214,10 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     pulser?.reset();
   }
 
-  function framesAt(ms: number, t: number, pulse: number): Computed {
+  function framesAt(ms: number, t: number, pulse: number, rate: number): Computed {
     const stroke = script && script.actions.length > 0 ? script : undefined;
-    const rawSpeed = stroke ? speedIntensity(stroke.actions, ms, settings.speedFull) : 0;
+    // the stroke's speed as it plays: a slowed video strokes slower
+    const rawSpeed = stroke ? clamp01(speedIntensity(stroke.actions, ms, settings.speedFull) * rate) : 0;
     const strokeSpeed = speedSmoother.next(rawSpeed, t);
     const sources: FrameSources = {
       level: (id) => level(id, ms),
@@ -241,8 +249,10 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
       stopActive(t);
       return { frame: null };
     }
-    const sec = p.timeSec + (settings.latencyMs + offsetMs) / 1000;
-    if (prev && Math.abs((sec - prev.sec) * 1000 - (t - prev.wall)) > SEEK_JUMP_MS) {
+    const rate = playbackRate(p);
+    // the latency is the devices' delay in real time: at half speed it is half as much script time
+    const sec = p.timeSec + (settings.latencyMs * rate + offsetMs) / 1000;
+    if (prev && Math.abs((sec - prev.sec) * 1000 - (t - prev.wall) * rate) > SEEK_JUMP_MS) {
       // a seek while playing: silence for a moment, then pick up at the new place
       stopActive(t);
       prev = { sec, wall: t };
@@ -257,7 +267,7 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
     }
     active = true;
     const pulse = pulser ? pulser.step(prevSec, sec, t) : 0;
-    return framesAt(sec * 1000, t, pulse);
+    return framesAt(sec * 1000, t, pulse, rate);
   }
 
   return {

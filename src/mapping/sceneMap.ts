@@ -5,7 +5,13 @@
 //     "devices": {
 //       "coyote-v3": { "mapping": { "stroke": { "target": "auto" }, "e1": { "target": "a", "max": 80 } } },
 //       "tcode":     { "mapping": { "pitch": { "target": "R2", "invert": true, "min": 20, "max": 80 } },
-//                      "options": { "generate": "gentle" } } } }
+//                      "options": { "generate": "gentle" } } },
+//     "edging": { "enabled": true, "slowest": 0.3 } }
+//
+// `edging` (optional) overrides edging for this scene: `enabled` switches it
+// on or off whatever the scene's tags say (absent = by the edging tag);
+// `slowest` is the slowest playback rate at the edge (1 = no slowdown here,
+// 0 = pause at the edge; absent = the plugin setting).
 //
 // `devices` is keyed by device instance id (src/devices/instances.ts): the
 // kind for the first device of a kind, "coyote-v3:2" … for further ones, so
@@ -25,6 +31,7 @@
 // first file, else the first entry.
 // tcode_map is never written or removed.
 import type { ChannelMapping } from "../devices/types.ts";
+import { slowestValue } from "../sync/settings.ts";
 
 export const SCENE_FIELD = "toysync_map";
 export const TCODE_FIELD = "tcode_map";
@@ -40,10 +47,19 @@ export interface DeviceSceneMap {
   options?: Record<string, unknown>;
 }
 
+/** edging for one scene; every field optional (absent = the plugin setting) */
+export interface SceneEdging {
+  /** edging on / off in this scene, whatever its tags say */
+  enabled?: boolean;
+  /** the slowest playback rate at the edge: 1 = no slowdown, 0 = pause */
+  slowest?: number;
+}
+
 export interface SceneMap {
   v: 1;
   offsetMs: number;
   devices: Record<string, DeviceSceneMap>;
+  edging?: SceneEdging;
 }
 
 /** where a scene's map came from */
@@ -120,7 +136,20 @@ export function parseSceneMap(raw: unknown): SceneMap | undefined {
       if (kind.trim() && dev) out.devices[kind.trim()] = dev;
     }
   }
+  const edging = parseSceneEdging(o.edging);
+  if (edging) out.edging = edging;
   return out;
+}
+
+/** a stored `edging` entry, leniently; undefined when nothing usable */
+export function parseSceneEdging(raw: unknown): SceneEdging | undefined {
+  if (!isObj(raw)) return undefined;
+  const out: SceneEdging = {};
+  if (raw.enabled === true || raw.enabled === "true") out.enabled = true;
+  else if (raw.enabled === false || raw.enabled === "false") out.enabled = false;
+  const slowest = slowestValue(raw.slowest);
+  if (slowest !== undefined) out.slowest = slowest;
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 // TCode Player's DEFAULT_CHANNEL_MAP (channel name -> TCode axis), for
@@ -192,7 +221,7 @@ export function readSceneMap(customFields: Readonly<Record<string, unknown>> | n
 }
 
 export function isEmptySceneMap(m: SceneMap): boolean {
-  return !m.offsetMs && Object.keys(m.devices).length === 0;
+  return !m.offsetMs && Object.keys(m.devices).length === 0 && !parseSceneEdging(m.edging);
 }
 
 /** drops device entries left with neither mapping nor options */
@@ -205,6 +234,8 @@ export function compactSceneMap(m: SceneMap): SceneMap {
     if (Object.keys(mapping).length === 0 && !options) continue;
     out.devices[kind] = options ? { mapping, options } : { mapping };
   }
+  const edging = parseSceneEdging(m.edging);
+  if (edging) out.edging = edging;
   return out;
 }
 

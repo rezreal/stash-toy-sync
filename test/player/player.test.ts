@@ -35,17 +35,17 @@ function player(p: { time?: number; paused?: boolean; ended?: boolean; seeking?:
 
 describe("readPlayback", () => {
   it("is playing only when not paused, ended or seeking, with data", () => {
-    assert.deepEqual(readPlayback(root(video())), { playing: true, timeSec: 12 });
+    assert.deepEqual(readPlayback(root(video())), { playing: true, timeSec: 12, rate: 1 });
     assert.equal(readPlayback(root(video({ paused: true }))).playing, false);
     assert.equal(readPlayback(root(video({ ended: true }))).playing, false);
     assert.equal(readPlayback(root(video({ seeking: true }))).playing, false);
     assert.equal(readPlayback(root(video({ readyState: 2 }))).playing, false);
-    assert.deepEqual(readPlayback(root(null)), { playing: false, timeSec: 0 });
-    assert.deepEqual(readPlayback(null), { playing: false, timeSec: 0 });
+    assert.deepEqual(readPlayback(root(null)), { playing: false, timeSec: 0, rate: 1 });
+    assert.deepEqual(readPlayback(null), { playing: false, timeSec: 0, rate: 1 });
   });
 
   it("prefers video.js time (transcode offset) and state", () => {
-    assert.deepEqual(readPlayback(root(video(), player({ time: 345 }))), { playing: true, timeSec: 345 });
+    assert.deepEqual(readPlayback(root(video(), player({ time: 345 }))), { playing: true, timeSec: 345, rate: 1 });
     assert.equal(readPlayback(root(video(), player({ paused: true }))).playing, false);
     assert.equal(readPlayback(root(video(), player({ seeking: true }))).playing, false);
   });
@@ -62,7 +62,7 @@ describe("readPlayback", () => {
   });
 
   it("treats a non-finite time as not playing", () => {
-    assert.deepEqual(readPlayback(root(video({ currentTime: Number.NaN }))), { playing: false, timeSec: 0 });
+    assert.deepEqual(readPlayback(root(video({ currentTime: Number.NaN }))), { playing: false, timeSec: 0, rate: 1 });
   });
 });
 

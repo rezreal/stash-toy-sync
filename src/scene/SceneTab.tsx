@@ -18,12 +18,14 @@ import { connectionText } from "../pages/devicesView.ts";
 import type { StashScene } from "../player/ToySyncSlot.tsx";
 import { getRuntime, type Runtime } from "../runtime.ts";
 import { renderDriverComponent } from "../ui/ErrorBoundary.tsx";
-import { useBinder, useDeviceEntries, useLastScene, useSceneMapState } from "../ui/hooks.ts";
+import { useBinder, useDeviceEntries, useLastScene, useSceneMapState, useSyncedSettings } from "../ui/hooks.ts";
 import { OutputMeters } from "../ui/Meter.tsx";
 import { pluginApi } from "../ui/pluginApi.ts";
 import { TcodePlayerNotice } from "../ui/TcodePlayerNotice.tsx";
 import { DEVICES_ROUTE } from "../pages/links.ts";
 import { Sparkline } from "./Sparkline.tsx";
+import { slowestOptions } from "../edging/view.ts";
+import { edgingChoice, edgingInScene, edgingSceneText, withEnabled, withSlowest } from "../edging/scene.ts";
 import { channelLabel, groupTargets, optionText, readPercent, sourceText, targetLabel, targetsFor } from "./view.ts";
 
 export const SCENE_TAB_KEY = "toysync-scene-panel";
@@ -36,6 +38,7 @@ export function SceneTab(props: { scene?: StashScene }) {
   const st = useSceneMapState(rt.sceneMaps);
   useBinder(rt.binder);
   const info = useLastScene(rt.scene);
+  const settings = useSyncedSettings(rt);
   const sceneId = props.scene?.id != null ? String(props.scene.id) : undefined;
   const time = React.useCallback(() => rt.clock.videoMs(), [rt]);
   if (!sceneId) return null;
@@ -76,6 +79,45 @@ export function SceneTab(props: { scene?: StashScene }) {
               </label>
               <OffsetInput value={st.edit.offsetMs} onChange={(v) => rt.sceneMaps.setOffset(v)} />
               <span className="toysync-muted toysync-small">positive = devices run earlier; adds to the latency setting</span>
+            </div>
+            <div className="toysync-row">
+              <label htmlFor="toysync-edging" className="mb-0">
+                Edging
+              </label>
+              <select
+                id="toysync-edging"
+                className="form-control form-control-sm toysync-select"
+                value={edgingChoice(st.edit.edging?.enabled)}
+                onChange={(e) => rt.sceneMaps.setEdging(withEnabled(st.edit.edging, e.target.value))}
+              >
+                <option value="">{settings.edgingTag ? `By the tag “${settings.edgingTag}”` : "By the tag (none set)"}</option>
+                <option value="on">On in this scene</option>
+                <option value="off">Off in this scene</option>
+              </select>
+              <span className="toysync-muted toysync-small">
+                {edgingSceneText(
+                  edgingInScene({ open: true, tags: info?.id === sceneId ? info.tags : undefined, tag: settings.edgingTag, override: st.edit.edging?.enabled }),
+                  settings.edgingTag,
+                )}
+              </span>
+            </div>
+            <div className="toysync-row">
+              <label htmlFor="toysync-slowest" className="mb-0">
+                Edging slowdown
+              </label>
+              <select
+                id="toysync-slowest"
+                className="form-control form-control-sm toysync-select"
+                value={st.edit.edging?.slowest === undefined ? "" : String(st.edit.edging.slowest)}
+                onChange={(e) => rt.sceneMaps.setEdging(withSlowest(st.edit.edging, e.target.value))}
+              >
+                {slowestOptions(settings.edgingSlowest, st.edit.edging?.slowest).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <span className="toysync-muted toysync-small">how far the video slows down near the edge while release is denied</span>
             </div>
           </section>
           {entries.map((e) => (

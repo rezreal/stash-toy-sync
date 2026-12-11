@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SETTINGS, parseSettings } from "../../src/sync/settings.ts";
+import { DEFAULT_SETTINGS, parseSettings, slowestValue } from "../../src/sync/settings.ts";
 
 describe("parseSettings", () => {
   it("defaults everything", () => {
@@ -20,8 +20,9 @@ describe("parseSettings", () => {
       nudgesPerMinute: 6,
       estimSpeedMinHz: 10,
       estimSpeedMaxHz: 100,
-      edging: false,
+      edgingTag: "edging",
       edgingNudgePercent: 80,
+      edgingSlowest: 0.5,
       edgingThreshold: 4,
       edgingCooldownSec: 3,
       edgingRampSec: 30,
@@ -93,5 +94,18 @@ describe("parseSettings", () => {
     assert.equal(s.estimSpeedMaxHz, 100);
     assert.equal(parseSettings({ estimSpeedMinHz: 0 }).estimSpeedMinHz, 1);
     assert.equal(parseSettings({ estimSpeedMaxHz: 5000 }).estimSpeedMaxHz, 1000);
+  });
+});
+
+describe("edging slowdown setting", () => {
+  it("is 0 (pause), 1 (none) or 0.1..1 in 0.05 steps", () => {
+    assert.equal(parseSettings({}).edgingSlowest, 0.5);
+    assert.equal(parseSettings({ edgingSlowest: 0 }).edgingSlowest, 0);
+    assert.equal(parseSettings({ edgingSlowest: -3 }).edgingSlowest, 0);
+    assert.equal(parseSettings({ edgingSlowest: 7 }).edgingSlowest, 1);
+    assert.equal(parseSettings({ edgingSlowest: "0.33" }).edgingSlowest, 0.35);
+    assert.equal(parseSettings({ edgingSlowest: 0.04 }).edgingSlowest, 0.1);
+    assert.equal(parseSettings({ edgingSlowest: "" }).edgingSlowest, 0.5);
+    assert.equal(slowestValue(undefined), undefined);
   });
 });

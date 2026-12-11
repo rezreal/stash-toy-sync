@@ -3,10 +3,12 @@
 // src/orgasm_control.c and its "depletion" mode; reimplemented). Time, timers
 // and randomness are injected; no DOM.
 //
-// - Armed means release is denied: a plugin said so ("toysync:edging"
-//   { source, allow: false }), or no plugin said anything and the `edging`
-//   setting is on. While every plugin that spoke allows release, edging is
-//   off, whatever the setting.
+// - Edging works only in an edging scene (`active`: the scene carries the
+//   edging tag, or its mapping switches edging on; src/edging/scene.ts).
+//   There, armed means release is denied: always, unless a plugin speaks
+//   ("toysync:edging" { source, allow }); then it is denied while any plugin
+//   says allow: false. Outside an edging scene nothing is armed, whatever
+//   plugins say (what they said is kept for the next edging scene).
 // - While armed, the output is scaled by ramp × (1 − arousal / threshold):
 //   it fades as arousal (arousal.ts) climbs. When arousal passes the
 //   threshold while the video plays, that is an edge: the output goes to 0
@@ -25,14 +27,22 @@
 //   after arousal fell back under REARM_SHARE of that level.
 // - The highest arousal since the last reset is kept as `peak`, for finding
 //   one's threshold.
+// - Slowdown (`slowest` < 1): the video slows down as arousal approaches the
+//   edge, and the output with it (it follows the video's time). From the
+//   approach level (the nudge level, else APPROACH_DEFAULT_SHARE of the
+//   threshold) the rate eases from 1 down to `slowest` at the threshold;
+//   during the cooldown it stays there, and the ramp brings it back to 1 with
+//   the output. `slowest` 0 = pause at the edge: the approach slows to
+//   PAUSE_APPROACH_RATE and the video pauses during the cooldown. The rate
+//   is a factor on the speed the user chose (src/player/rate.ts applies it).
 // - An orgasm (orgasm.ts) is reported, with whether it was allowed.
 import { createListeners, type Timers } from "../util/timers.ts";
 import { createArousalTracker } from "./arousal.ts";
 import { createOrgasmDetector } from "./orgasm.ts";
 
 export interface EdgingSettings {
-  /** hold at the edge when no plugin says whether release is allowed */
-  enabled: boolean;
+  /** the open scene is an edging scene (its tag, or its own mapping) */
+  active: boolean;
   /** the arousal score (arousal.ts; no unit) that counts as the edge */
   threshold: number;
   cooldownMs: number;
@@ -40,6 +50,8 @@ export interface EdgingSettings {
   rampMs: number;
   /** the share of the threshold at which the approach asks for a nudge: 0 = never, 1 = at the edge itself */
   nudgeShare: number;
+  /** the slowest playback rate at the edge, 0..1: 1 = no slowdown, 0 = pause at the edge */
+  slowest: number;
 }
 
 export type EdgingPhase = "off" | "running" | "cooldown" | "resuming" | "no-sensor";
@@ -57,6 +69,8 @@ export interface EdgingStatus {
   edges: number;
   /** the highest arousal since the last resetPeak() (or page load) */
   peak: number;
+  /** the factor edging puts on the playback speed, 0..1 (0 = paused at the edge; 1 while off) */
+  rate: number;
 }
 
 export interface ApproachEvent {
@@ -97,6 +111,8 @@ export interface EdgingDeps {
   setGain(gain: number | null): void;
   /** hold the devices the gain doesn't reach */
   setHeld(held: boolean): void;
+  /** the factor for the playback speed, 0 = pause, null = none (edging is off); optional */
+  setRate?(rate: number | null): void;
 }
 
 export interface EdgingController {
@@ -129,6 +145,16 @@ export const COOLDOWN_JITTER_MS = 1000;
 export const GAIN_STEP = 0.05;
 /** an approach is reported again once arousal fell under this share of the level it is reported at */
 export const REARM_SHARE = 0.5;
+/** where the slowdown starts when the nudge level doesn't say (no nudge, or a nudge at the edge itself) */
+export const APPROACH_DEFAULT_SHARE = 0.8;
+/** with pause at the edge, the approach slows down to this rate first */
+export const PAUSE_APPROACH_RATE = 0.25;
+/** the rate moves in these steps */
+export const RATE_STEP = 0.05;
+/** the most the rate changes in a second (a pause and the start after it are at once) */
+export const RATE_SLEW_PER_SECOND = 1;
+/** browsers play no slower than this */
+export const MIN_PLAYBACK_RATE = 0.0625;
 /** peaks below this share of the threshold add no arousal */
 export const MIN_PEAK_SHARE = 0.1;
 /** orgasm detection: a clench is this share of the threshold above the baseline, its peaks at least that share high */
@@ -136,6 +162,13 @@ export const CLENCH_SHARE = 1 / 3;
 export const CLENCH_PEAK_SHARE = 1 / 15;
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** a usable slowest rate: 0 (pause), MIN_PLAYBACK_RATE..1; anything unusable = no slowdown */
+export function slowestOf(v: number): number {
+  if (!Number.isFinite(v) || v >= 1) return 1;
+  if (v <= 0) return 0;
+  return Math.max(MIN_PLAYBACK_RATE, v);
+}
 
 export function createEdgingController(deps: EdgingDeps): EdgingController {
   const random = deps.random ?? Math.random;
@@ -158,25 +191,28 @@ export function createEdgingController(deps: EdgingDeps): EdgingController {
   let approached = false;
   let peak = 0;
   let gain = 1;
+  let rate = 1;
+  let rateAt: number | undefined;
   let timer: unknown;
   let lastKey = "";
   let disposed = false;
 
-  /** release is denied: a plugin says so, or none speaks and the setting is on */
+  /** release is denied: in an edging scene, unless the plugins that spoke all allow it */
   function armed(): boolean {
+    if (!deps.settings().active) return false;
     if (allows.size > 0) return [...allows.values()].some((a) => !a);
-    return deps.settings().enabled;
+    return true;
   }
 
   function status(): EdgingStatus {
     const s = deps.settings();
-    return { armed: phase !== "off", phase, arousal: Math.round(arousal.value(deps.now()) * 100) / 100, threshold: s.threshold, gain, edges, peak: Math.round(peak * 100) / 100 };
+    return { armed: phase !== "off", phase, arousal: Math.round(arousal.value(deps.now()) * 100) / 100, threshold: s.threshold, gain, edges, peak: Math.round(peak * 100) / 100, rate };
   }
 
   function publish(): void {
     const s = status();
     // arousal changes all the time: listeners hear it at most in 5 % steps of the threshold
-    const key = JSON.stringify([s.phase, s.gain, s.edges, s.threshold, Math.round((s.arousal / (s.threshold || 1)) * 20), Math.round(s.peak * 10)]);
+    const key = JSON.stringify([s.phase, s.gain, s.rate, s.edges, s.threshold, Math.round((s.arousal / (s.threshold || 1)) * 20), Math.round(s.peak * 10)]);
     if (key === lastKey) return;
     lastKey = key;
     changeListeners.emit(s);
@@ -204,8 +240,11 @@ export function createEdgingController(deps: EdgingDeps): EdgingController {
       if (timer !== undefined) deps.timers.clearTimeout(timer);
       timer = undefined;
       gain = 1;
+      rate = 1;
+      rateAt = undefined;
       deps.setHeld(false);
       deps.setGain(null);
+      deps.setRate?.(null);
       publish();
       return;
     }
@@ -256,10 +295,37 @@ export function createEdgingController(deps: EdgingDeps): EdgingController {
     const raw = holding ? 0 : ramp * clamp01(1 - level / s.threshold);
     gain = Math.round(raw / GAIN_STEP) * GAIN_STEP;
     gain = Math.round(gain * 100) / 100;
+    rate = nextRate(targetRate(phase, level, ramp, s), now);
     deps.setHeld(holding);
     deps.setGain(gain);
+    deps.setRate?.(rate);
     publish();
     schedule();
+  }
+
+  /** the rate edging aims for now (before the slew limit) */
+  function targetRate(ph: EdgingPhase, level: number, ramp: number, s: EdgingSettings): number {
+    const slowest = slowestOf(s.slowest);
+    if (slowest >= 1 || ph === "no-sensor" || ph === "off") return 1;
+    if (ph === "cooldown") return slowest;
+    const floor = slowest > 0 ? slowest : PAUSE_APPROACH_RATE;
+    const from = s.nudgeShare > 0 && s.nudgeShare < 1 ? s.nudgeShare : APPROACH_DEFAULT_SHARE;
+    const share = s.threshold > 0 ? level / s.threshold : 0;
+    const closeness = clamp01((share - from) / (1 - from));
+    const approach = 1 - (1 - floor) * closeness;
+    const back = floor + (1 - floor) * ramp;
+    return Math.min(approach, back);
+  }
+
+  /** steps of RATE_STEP, at most RATE_SLEW_PER_SECOND a second; into and out of a pause at once */
+  function nextRate(target: number, now: number): number {
+    const stepped = target <= 0 ? 0 : Math.max(MIN_PLAYBACK_RATE, Math.round(target / RATE_STEP) * RATE_STEP);
+    const since = rateAt === undefined ? 0 : now - rateAt;
+    rateAt = now;
+    if (stepped === 0 || rate === 0 || stepped === rate) return Math.round(stepped * 1000) / 1000;
+    const most = (RATE_SLEW_PER_SECOND * Math.max(since, TICK_MS)) / 1000;
+    const next = stepped > rate ? Math.min(stepped, rate + most) : Math.max(stepped, rate - most);
+    return Math.round(next * 1000) / 1000;
   }
 
   return {

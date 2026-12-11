@@ -143,3 +143,29 @@ test("a write failing every half second does not pause the output", async () => 
   assert.ok(maxGap < 100, `longest gap between commands ${maxGap.toFixed(0)} ms`);
   assert.ok(idle <= 0.1, `device stands waiting ${(idle * 100).toFixed(0)} % of the time`);
 });
+
+test("TCode extrapolates script time at the video's rate, so a slowed video doesn't stutter", async () => {
+  {
+    const { TcodeEngine } = await import("../../src/tcode/engine.ts");
+    let wall = 0;
+    let media = 10_000;
+    let rate = 0.5;
+    const engine = new TcodeEngine({ now: () => wall });
+    const program = { clock: { scriptMs: () => media, playing: () => true, onChange: () => () => undefined, rate: () => rate } };
+    const p = program as unknown as Parameters<typeof engine._scriptTime>[0];
+    assert.equal(engine._scriptTime(p, wall), 10_000);
+    // 100 ms of real time at half speed: the video moved 50 ms, and so does the estimate
+    wall = 100;
+    media = 10_050;
+    assert.equal(Math.round(engine._scriptTime(p, wall)!), 10_050);
+    // between reads (the video still reports the old time), it runs on at half speed
+    // (gently pulled toward the reported time; at an assumed rate of 1 it would be about 10 068)
+    wall = 120;
+    const between = engine._scriptTime(p, wall)!;
+    assert.ok(Math.abs(between - 10_060) <= 2, String(between));
+    rate = 1;
+    wall = 200;
+    media = 10_140;
+    assert.equal(Math.round(engine._scriptTime(p, wall)!), 10_140);
+  }
+});

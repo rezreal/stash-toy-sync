@@ -16,7 +16,7 @@ import { getRuntime, type Runtime } from "../runtime.ts";
 import type { SceneInfo } from "../sync/scene.ts";
 import { EDGING_THRESHOLD_MAX, EDGING_THRESHOLD_MIN, type Settings } from "../sync/settings.ts";
 import { mergePluginConfig } from "../stash/pluginConfig.ts";
-import { arousalShare, edgingNote, suggestedThreshold } from "../edging/view.ts";
+import { arousalShare, edgingNote, slowestText, suggestedThreshold } from "../edging/view.ts";
 import { batteryLow } from "../player/view.ts";
 import { useDeviceEntries, useEdging, useLastScene, useSyncedSettings } from "../ui/hooks.ts";
 import { Meter, OutputMeters } from "../ui/Meter.tsx";
@@ -353,7 +353,8 @@ function EdgingSection(props: { rt: Runtime; settings: Settings }) {
         {settings.edgingThreshold}) every device stops for {settings.edgingCooldownSec}–{settings.edgingCooldownSec + 1} s
         and then comes back over {settings.edgingRampSec} s. It only ever lowers the output, and without a sensor
         reading nothing outputs while it is on. Devices with a nudge give one on the way there (
-        {edgingNudgeText(settings.edgingNudgePercent)}).
+        {edgingNudgeText(settings.edgingNudgePercent)}), and the video slows down with every device following it (
+        {slowestText(settings.edgingSlowest)}; a scene can choose its own in its Interactive tab).
       </p>
       <div className="toysync-card-line">
         <span className="toysync-muted">Arousal</span>
@@ -386,7 +387,7 @@ function EdgingSection(props: { rt: Runtime; settings: Settings }) {
             Connect the sensor, then insert and inflate the plug as you will wear it. Zeroing isn't needed: only
             changes count.
           </li>
-          <li>Leave edging off (and no plugin denying release), so nothing is held back while you measure.</li>
+          <li>Measure in a scene without the edging tag (or switch edging off in its Interactive tab), so nothing is held back.</li>
           <li>
             Press <em>Reset</em>, then play a scene and stop by hand right before the point of no return. Do that two or
             three times.
@@ -396,7 +397,7 @@ function EdgingSection(props: { rt: Runtime; settings: Settings }) {
             so the hold comes a little earlier.
           </li>
           <li>
-            Then play with edging on: if it holds without reason (moving or coughing also squeezes the sensor), raise
+            Then play an edging scene: if it holds without reason (moving or coughing also squeezes the sensor), raise
             the threshold; if it holds too late, lower it.
           </li>
         </ol>
@@ -410,9 +411,9 @@ function EdgingSection(props: { rt: Runtime; settings: Settings }) {
       <div className={note?.attention ? "toysync-message toysync-warning" : "toysync-muted"} role="status">
         {note
           ? note.text
-          : settings.edging
-            ? "Edging is on, but a plugin allows release right now."
-            : "Edging is off. Turn it on in Settings › Plugins › Toy Sync (Edging), or let a plugin such as Skilltree say when release is allowed."}
+          : settings.edgingTag
+            ? `Edging works only in scenes tagged “${settings.edgingTag}” (or switched on in a scene's Interactive tab); there, plugins such as Skilltree can allow release for a while.`
+            : "No edging tag is set (Settings › Plugins › Toy Sync): edging works only in scenes switched on in their Interactive tab."}
       </div>
     </section>
   );

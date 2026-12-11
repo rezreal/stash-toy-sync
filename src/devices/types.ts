@@ -158,10 +158,17 @@ export type PlaybackEvent = "play" | "pause" | "seek" | "ended" | "scene";
 
 /** Live playback for drivers that time their own output (TCode sends frames every ~10–20 ms). */
 export interface PlaybackClock {
-  /** the scene's script time in ms now: video time × 1000 plus the scene offset and the latency setting; undefined without a video */
+  /** the scene's script time in ms now: video time × 1000 plus the scene offset and the latency setting (× rate); undefined without a video */
   scriptMs(): number | undefined;
   /** the video is playing (not paused, ended, seeking or waiting) */
   playing(): boolean;
+  /**
+   * the playback rate, 1 = normal speed (edging slows the video down). Script
+   * time passes `rate` times as fast as real time: a driver that extrapolates
+   * between reads, or looks a fixed real time ahead, multiplies by it.
+   * Absent = always 1.
+   */
+  rate?(): number;
   /** returns an unsubscribe */
   onChange(cb: (e: PlaybackEvent) => void): () => void;
 }

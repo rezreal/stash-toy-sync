@@ -3,8 +3,8 @@ description: >-
   Drives Lovense vibrators, DG-LAB Coyote 2.0/3.0 e-stim (Web Bluetooth),
   TCode strokers - OSR2, SR6, SSR1 (Web Serial) - and the Hismith PiuPiu from
   the scene's funscript while it plays in stash's own scene player. Reads the
-  DG-Lab Civet edging sensor and can hold the output back at the edge (off by
-  default; other plugins can allow or deny release). Devices and
+  DG-Lab Civet edging sensor and can hold the output back at the edge in
+  scenes tagged "edging" (other plugins can allow release for a while). Devices and
   e-stim calibration live on the /toysync page and in a navbar menu; each
   scene's channel mapping in its Interactive tab (scene custom field
   toysync_map, reads TCode Player's tcode_map); a small bar under the player
@@ -114,15 +114,17 @@ settings:
       0 (a still or slow stroke). Default 10. Must be below the fastest
       frequency, otherwise both defaults are used.
     type: NUMBER
-  edging:
-    displayName: Edging (needs a pressure sensor)
+  edgingTag:
+    displayName: Edging tag
     description: >-
-      Off by default. On: with a pressure sensor (DG-Lab Civet) connected,
-      the output weakens as you get close and every device stops at the edge,
-      then comes back slowly. While it is on and the sensor gives no reading,
-      nothing outputs at all. Other plugins (e.g. Skilltree) can allow or deny
-      release themselves; what they say wins over this switch.
-    type: BOOLEAN
+      Edging (needs a pressure sensor) works only in scenes with this tag
+      (name or alias, case ignored). Default "edging". Empty = no scene by
+      tag; a scene can still switch edging on or off in its Interactive tab.
+      In an edging scene the output weakens as you get close, every device
+      stops at the edge and comes back slowly, and without a sensor reading
+      nothing outputs at all. Other plugins (e.g. Skilltree) can allow
+      release for a while within an edging scene.
+    type: STRING
   edgingThreshold:
     displayName: Edging threshold (arousal)
     description: >-
@@ -140,6 +142,16 @@ settings:
       arousal climbs to this share of the edging threshold, as a warning
       before the hold. Default 80. 100 = only when the edge itself is taken;
       0 = no nudge. The nudge limits above apply.
+    type: NUMBER
+  edgingSlowest:
+    displayName: Edging slowdown (slowest playback speed)
+    description: >-
+      While release is denied, the video slows down as you approach the edge,
+      and every device with it. This is the slowest speed, reached at the
+      edge and held during the cooldown: 0.5 = half speed (default). 1 = no
+      slowdown; 0 = pause the video at the edge; values in between down to
+      0.1. Below about 0.5 the browser may mute the sound. A scene can set its
+      own value in its Interactive tab.
     type: NUMBER
   edgingCooldownSec:
     displayName: Edging cooldown (seconds)

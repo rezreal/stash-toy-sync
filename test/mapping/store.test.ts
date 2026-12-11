@@ -80,4 +80,17 @@ describe("scene map store", () => {
     t.store.revert();
     assert.equal(t.store.state()!.dirty, false);
   });
+
+  it("edits a scene's edging override and saves it", async () => {
+    const t = setup();
+    t.store.bind("1", {});
+    t.store.setEdging({ slowest: 0.25 });
+    assert.equal(t.store.state()!.dirty, true);
+    assert.equal(await t.store.save(), true);
+    assert.deepEqual(t.writes, [["1", '{"v":1,"offsetMs":0,"devices":{},"edging":{"slowest":0.25}}']]);
+    t.store.setEdging(undefined);
+    assert.equal(t.store.state()!.edit.edging, undefined);
+    assert.equal(await t.store.save(), true);
+    assert.deepEqual(t.writes.at(-1), ["1", null], "back to the plugin setting: the field goes");
+  });
 });

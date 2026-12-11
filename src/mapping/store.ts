@@ -22,6 +22,7 @@ import {
   TCODE_FIELD,
   type ChannelOverride,
   type SceneMap,
+  type SceneEdging,
   type SceneMapSource,
 } from "./sceneMap.ts";
 
@@ -52,6 +53,8 @@ export interface SceneMapStore {
   /** sets (or with undefined resets to the default) one channel of one device instance (its id; the kind for the first) */
   setChannel(instanceId: DeviceKind | string, channelId: string, entry: ChannelOverride | undefined): void;
   setOffset(ms: number): void;
+  /** this scene's edging overrides (undefined = the plugin settings) */
+  setEdging(edging: SceneEdging | undefined): void;
   /** replaces a device instance's options (undefined removes them) */
   setOptions(instanceId: DeviceKind | string, options: Record<string, unknown> | undefined): void;
   /** every device back to its default, offset 0 (saved on Save) */
@@ -147,6 +150,14 @@ export function createSceneMapStore(opts: SceneMapStoreOptions): SceneMapStore {
     setOffset(ms) {
       change((s) => {
         s.edit = { ...s.edit, offsetMs: Number.isFinite(ms) ? Math.round(ms) : 0 };
+      });
+    },
+    setEdging(edging) {
+      change((s) => {
+        const next = { ...s.edit };
+        if (edging && Object.keys(edging).length > 0) next.edging = { ...edging };
+        else delete next.edging;
+        s.edit = next;
       });
     },
     setOptions(kind, options) {

@@ -122,6 +122,27 @@ describe("sync engine", () => {
     assert.equal(behind.engine.tick({ playing: true, timeSec: 6 }), 10);
   });
 
+  it("takes the latency as real time at a slowed rate", () => {
+    const script = parseFunscript({ actions: [a(0, 100), a(10_000, 0)] });
+    const t = setup({ mode: "position", latencyMs: 1000 });
+    t.engine.setScript(script);
+    // half speed: 1000 ms of latency is 500 ms of script -> script at 4.5 s -> depth 45 -> level 9
+    assert.equal(t.engine.tick({ playing: true, timeSec: 4, rate: 0.5 }), 9);
+  });
+
+  it("strokes slower in speed mode while the video is slowed, without taking it for a seek", () => {
+    const t = setup();
+    t.engine.setScript(steadyScript());
+    let level = 0;
+    // 1.5 s of wall time at half speed: the video advances 0.75 s
+    for (let w = 0; w <= 1500; w += 50) {
+      level = t.engine.tick({ playing: true, timeSec: 10 + w / 2000, rate: 0.5 });
+      if (w < 1500) t.clock.advance(50);
+    }
+    // 200 u/s × 0.5 over speedFull 300 -> 0.333 -> level 7 (13 at full speed)
+    assert.equal(level, 7);
+  });
+
   it("composes strength, gain and minLevel", () => {
     const t = setup({ mode: "position", strength: 50 }, 0.5);
     t.engine.setScript(parseFunscript({ actions: [a(0, 0), a(10_000, 0)] }));

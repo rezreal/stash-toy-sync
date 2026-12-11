@@ -7,6 +7,7 @@
 import { createDeviceManager, type DeviceManager } from "./devices/manager.ts";
 import { createEdgingController, SENSOR_STALE_MS, type EdgingController } from "./edging/controller.ts";
 import { knockOnEdge } from "./edging/knock.ts";
+import { edgingInScene } from "./edging/scene.ts";
 import type { DriverBaseContext } from "./devices/registry.ts";
 import type { LovenseToy } from "./lovense/toy.ts";
 import { createSceneBinder, type SceneBinder } from "./mapping/binder.ts";
@@ -14,6 +15,8 @@ import { SCENE_FIELD } from "./mapping/sceneMap.ts";
 import { createSceneMapStore, type SceneMapStore } from "./mapping/store.ts";
 import { createVideoClock, type VideoClock } from "./player/clock.ts";
 import { playerGetters } from "./player/getters.ts";
+import { VIDEO_PLAYER_ID, type RootLike } from "./player/playback.ts";
+import { createPlaybackRateControl } from "./player/rate.ts";
 import { saveSceneCustomField } from "./stash/sceneFields.ts";
 import { createSyncEngine, type SyncEngine } from "./sync/engine.ts";
 import { createGainCombiner, type GainCombiner } from "./sync/gain.ts";
@@ -67,6 +70,21 @@ export function getRuntime(): Runtime {
   const clock = createVideoClock({ getters: playerGetters(), latencyMs: () => settings.get().latencyMs });
   const sceneMaps = createSceneMapStore({ saveField: (id, value) => saveSceneCustomField(id, SCENE_FIELD, value) });
   const binder = createSceneBinder({ manager, engine, store: sceneMaps, settings, clock, gain: () => gains.gain() });
+  // the open scene's edging overrides (its toysync_map), if it has any
+  const sceneEdging = () => {
+    const st = sceneMaps.state();
+    const open = scene.open();
+    return st && open && st.sceneId === open.id ? st.edit.edging : undefined;
+  };
+  // edging works only in an edging scene: tagged with the edging tag, or switched on in its mapping
+  const edgingScene = () => {
+    const open = scene.open();
+    return edgingInScene({ open: !!open, tags: open?.tags, tag: settings.get().edgingTag, override: sceneEdging()?.enabled });
+  };
+  const playbackRate = createPlaybackRateControl({
+    root: () => (globalThis.document?.getElementById(VIDEO_PLAYER_ID) as RootLike | null | undefined) ?? null,
+    getters: playerGetters(),
+  });
   // Edging: the sensor's readings in; its factor out as a gain source of its
   // own, and a hold for the devices the gain doesn't reach (self-timed ones).
   const edging = createEdgingController({
@@ -74,11 +92,19 @@ export function getRuntime(): Runtime {
     timers: GLOBAL_TIMERS,
     settings: () => {
       const s = settings.get();
-      return { enabled: s.edging, threshold: s.edgingThreshold, cooldownMs: s.edgingCooldownSec * 1000, rampMs: s.edgingRampSec * 1000, nudgeShare: s.edgingNudgePercent / 100 };
+      return {
+        active: edgingScene().active,
+        threshold: s.edgingThreshold,
+        cooldownMs: s.edgingCooldownSec * 1000,
+        rampMs: s.edgingRampSec * 1000,
+        nudgeShare: s.edgingNudgePercent / 100,
+        slowest: sceneEdging()?.slowest ?? s.edgingSlowest,
+      };
     },
     playing: () => clock.playing(),
     setGain: (g) => gains.set(EDGING_GAIN_SOURCE, g),
     setHeld: (held) => manager.setHeld(held),
+    setRate: (r) => playbackRate.set(r),
   });
   // one sensor feeds it: the first that reports, until it has been silent for a while
   let sensor: string | undefined;
@@ -92,6 +118,9 @@ export function getRuntime(): Runtime {
   // getting close while release is denied gets a nudge (within the nudge limits)
   knockOnEdge({ edging, share: () => settings.get().edgingNudgePercent / 100, nudges, nudgeAll: () => manager.nudgeAll(), sceneOpen: () => scene.open() !== undefined });
   edging.refresh();
+  // a scene's own edging overrides apply as soon as they are edited, and when another scene opens
+  sceneMaps.onChange(() => edging.refresh());
+  scene.onChange(() => edging.refresh());
   settings.onChange((s) => {
     edging.refresh();
     engine.setSettings(s);

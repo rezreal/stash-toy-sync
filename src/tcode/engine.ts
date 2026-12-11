@@ -54,6 +54,12 @@ import { generateChannels } from "./generate.ts";
 import type { SerialLike, SerialPortLike } from "./serial.d.ts";
 
 /** getInfo() of the port this plugin last opened */
+/** the clock's playback rate (1 when it has none or it is unusable) */
+function clockRate(clock: { rate?(): number }): number {
+  const r = clock.rate?.();
+  return typeof r === "number" && Number.isFinite(r) && r > 0 ? r : 1;
+}
+
 export const PORT_KEY = "toysync.tcode.port";
 /** TCode Player's key for the same, read once it is gone (see autoConnect) */
 export const LEGACY_PORT_KEY = "tcp-port";
@@ -826,7 +832,7 @@ export class TcodeEngine {
       this._clock = null;
       return undefined;
     }
-    const rate = 1;
+    const rate = clockRate(program.clock);
     const c = this._clock;
     if (c) {
       const predicted = c.media + (now - c.wall) * rate;
@@ -859,7 +865,8 @@ export class TcodeEngine {
     const lead = clamp(1.1 * (this._gapMs || dt), dt, 60);
     const media = this._scriptTime(prog, now);
     if (media === undefined) return;
-    const t = media + num(p.offsetMs, 0) + lead;
+    // the lead and the device offset are real time: at a slowed playback rate they cover less script time
+    const t = media + (num(p.offsetMs, 0) + lead) * clockRate(prog.clock);
     const targets = computeTargets(this.state.channels, this.state.mapping, p, t);
     this._setLube((targets[LUBE_AXIS] ?? 0) > LUBE_THRESHOLD);
     if (now < this._rampUntil) return; // let the device finish the resync move

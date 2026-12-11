@@ -26,6 +26,17 @@ describe("video clock", () => {
     assert.equal(clock.playing(), false);
   });
 
+  it("covers the latency in less script time while the video is slowed", () => {
+    const video = { paused: false, ended: false, seeking: false, readyState: 4, currentTime: 10, playbackRate: 0.5 };
+    const clock = createVideoClock({ root: () => fakeRoot(video), latencyMs: () => 200 });
+    clock.setOffsetMs(40);
+    // the offset is script time and stays; the latency is real time: 200 ms at half speed = 100 ms of script
+    assert.equal(clock.scriptMs(), 10_140);
+    assert.equal(clock.rate(), 0.5);
+    const player = { currentTime: () => 10, paused: () => false, ended: () => false, playbackRate: () => 0.25 };
+    assert.equal(createVideoClock({ root: () => fakeRoot(video, player) }).rate(), 0.25, "video.js' rate wins");
+  });
+
   it("prefers video.js time (stash's transcode offset)", () => {
     const video = { paused: false, ended: false, seeking: false, readyState: 4, currentTime: 1 };
     const player = { currentTime: () => 301, paused: () => false, ended: () => false };

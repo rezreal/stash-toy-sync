@@ -256,7 +256,9 @@ export function createPiupiuDevice(ctx: DriverContext | undefined, opts: PiupiuD
     }
     const now = program.clock.scriptMs();
     if (now === undefined) return;
-    const t = now + TICK_MS; // one tick ahead, as TCode Player's loop
+    const r = program.clock.rate?.();
+    const rate = typeof r === "number" && Number.isFinite(r) && r > 0 ? r : 1;
+    const t = now + TICK_MS * rate; // one tick ahead (real time), as TCode Player's loop
     let fire = false;
     for (const { actions, m } of mapped()) {
       const raw = valueAt(actions, t);

@@ -20,7 +20,7 @@ import { FakeDevice, FakeSelfTimedDevice } from "../fakes/device.ts";
 import { FakeVideo } from "../fakes/playback.ts";
 
 let nudgeShare = 1;
-function rig(enabled = false) {
+function rig(active = false) {
   const clock = new FakeClock();
   const registry = createDriverRegistry();
   const stroker = new FakeSelfTimedDevice("tcode");
@@ -35,7 +35,7 @@ function rig(enabled = false) {
     now: clock.now,
     timers: clock,
     random: () => 0,
-    settings: () => ({ enabled, threshold: 4, cooldownMs: 3000, rampMs: 10_000, nudgeShare }),
+    settings: () => ({ active, threshold: 4, cooldownMs: 3000, rampMs: 10_000, nudgeShare, slowest: 1 }),
     playing: () => true,
     setGain: (g) => gains.set("toysync.edging", g),
     setHeld: (h) => manager.setHeld(h),
@@ -89,7 +89,7 @@ describe("the manager's hold", () => {
 
 describe("edging through the hook", () => {
   it("a plugin denies release: the edge stops the gain and holds the stroker, and is reported", () => {
-    const r = rig();
+    const r = rig(true);
     assert.equal(r.gains.gain(), 1);
     r.allow({ source: "skilltree", allow: false });
     r.feed(CALM);
@@ -145,7 +145,7 @@ describe("edging through the hook", () => {
   });
 
   it("a moving arousal alone isn't a status change of its own", () => {
-    const a: ToySyncStatus = { devices: [], frame: null, gain: 1, edging: { armed: true, phase: "running", arousal: 1, threshold: 4, gain: 1, edges: 0, peak: 1 } };
+    const a: ToySyncStatus = { devices: [], frame: null, gain: 1, edging: { armed: true, phase: "running", arousal: 1, threshold: 4, gain: 1, edges: 0, peak: 1, rate: 1 } };
     const b: ToySyncStatus = { ...a, edging: { ...a.edging!, arousal: 1.7, peak: 1.7 } };
     const c: ToySyncStatus = { ...a, edging: { ...a.edging!, phase: "cooldown" } };
     assert.equal(stableToySyncKey(a), stableToySyncKey(b));
@@ -226,13 +226,14 @@ describe("a knock at the edge", () => {
 });
 
 describe("edging settings", () => {
-  it("default to off, 4, 3 s and 30 s, and are read leniently", () => {
+  it("default to the tag “edging”, 4, 3 s and 30 s, and are read leniently", () => {
     assert.deepEqual(
-      { e: DEFAULT_SETTINGS.edging, t: DEFAULT_SETTINGS.edgingThreshold, c: DEFAULT_SETTINGS.edgingCooldownSec, r: DEFAULT_SETTINGS.edgingRampSec },
-      { e: false, t: 4, c: 3, r: 30 },
+      { e: DEFAULT_SETTINGS.edgingTag, t: DEFAULT_SETTINGS.edgingThreshold, c: DEFAULT_SETTINGS.edgingCooldownSec, r: DEFAULT_SETTINGS.edgingRampSec },
+      { e: "edging", t: 4, c: 3, r: 30 },
     );
-    const s = parseSettings({ edging: "on", edgingThreshold: "2,5", edgingCooldownSec: -4, edgingRampSec: 99999 });
-    assert.equal(s.edging, true);
+    const s = parseSettings({ edgingTag: "  Denial ", edgingThreshold: "2,5", edgingCooldownSec: -4, edgingRampSec: 99999 });
+    assert.equal(s.edgingTag, "Denial");
+    assert.equal(parseSettings({ edgingTag: "" }).edgingTag, "", "cleared: no scene by tag");
     assert.equal(s.edgingThreshold, 2.5);
     assert.equal(s.edgingCooldownSec, 0);
     assert.equal(s.edgingRampSec, 600);
@@ -242,8 +243,8 @@ describe("edging settings", () => {
 
   it("are summarized on the devices page", () => {
     const rows = new Map(settingsRows(DEFAULT_SETTINGS));
-    assert.match(rows.get("Edging")!, /^off unless a plugin denies release/);
-    assert.match(new Map(settingsRows({ ...DEFAULT_SETTINGS, edging: true })).get("Edging")!, /^on: edge at arousal 4, nudge at 80 % of it, 3 s cooldown, 30 s back up/);
+    assert.match(rows.get("Edging")!, /^in scenes tagged “edging”: edge at arousal 4, nudge at 80 % of it, slows to 0.5×, 3 s cooldown, 30 s back up/);
+    assert.match(new Map(settingsRows({ ...DEFAULT_SETTINGS, edgingTag: "" })).get("Edging")!, /^only in scenes that switch it on/);
   });
 });
 

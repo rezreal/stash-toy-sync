@@ -27,12 +27,14 @@ export interface Settings {
   estimSpeedMinHz: number;
   /** e-stim pulse frequency (Hz) at speed 1; for the e-stim drivers; > estimSpeedMinHz */
   estimSpeedMaxHz: number;
-  /** hold the output at the edge (needs a pressure sensor) while no plugin says whether release is allowed */
-  edging: boolean;
+  /** the tag that makes a scene an edging scene (name or alias, case ignored); empty = none */
+  edgingTag: string;
   /** the arousal score that counts as the edge: a number without a unit (src/edging/arousal.ts), found per person and fit */
   edgingThreshold: number;
   /** arousal, in % of the threshold, at which the approach to an edge gets a nudge: 100 = at the edge itself, 0 = no nudge */
   edgingNudgePercent: number;
+  /** the slowest playback rate at the edge: 1 = no slowdown, 0 = pause at the edge, else 0.1..1 (a scene's mapping can override it) */
+  edgingSlowest: number;
   /** seconds without output after an edge (a random extra of up to 1 s is added) */
   edgingCooldownSec: number;
   /** seconds the output takes back up to full after a hold */
@@ -53,8 +55,9 @@ export const DEFAULT_SETTINGS: Settings = {
   nudgesPerMinute: 6,
   estimSpeedMinHz: 10,
   estimSpeedMaxHz: 100,
-  edging: false,
+  edgingTag: "edging",
   edgingNudgePercent: 80,
+  edgingSlowest: 0.5,
   edgingThreshold: 4,
   edgingCooldownSec: 3,
   edgingRampSec: 30,
@@ -67,6 +70,22 @@ export const NUDGES_PER_MINUTE_MAX = 10;
 /** the e-stim frequency settings are clamped to this range (Hz) */
 export const ESTIM_HZ_MIN = 1;
 export const ESTIM_HZ_MAX = 1000;
+
+/** the slowest playback rate other than a pause (0) */
+export const EDGING_SLOWEST_MIN = 0.1;
+
+/**
+ * A slowest-playback value (setting or scene override), leniently: 0 or less
+ * = pause, 1 or more = no slowdown, else EDGING_SLOWEST_MIN..1 in 0.05 steps;
+ * undefined when it isn't a number.
+ */
+export function slowestValue(raw: unknown): number | undefined {
+  const v = num(raw);
+  if (v === undefined) return undefined;
+  if (v <= 0) return 0;
+  if (v >= 1) return 1;
+  return Math.max(EDGING_SLOWEST_MIN, Math.round(v * 20) / 20);
+}
 
 /** the edging threshold is kept in this range (arousal score, no unit) */
 export const EDGING_THRESHOLD_MIN = 0.2;
@@ -134,8 +153,9 @@ export function parseSettings(raw: Record<string, unknown> | null | undefined): 
     nudgesPerMinute,
     estimSpeedMinHz,
     estimSpeedMaxHz,
-    edging: bool(r.edging, DEFAULT_SETTINGS.edging),
+    edgingTag: typeof r.edgingTag === "string" ? r.edgingTag.trim() : DEFAULT_SETTINGS.edgingTag,
     edgingNudgePercent: clamp(num(r.edgingNudgePercent) ?? DEFAULT_SETTINGS.edgingNudgePercent, 0, 100),
+    edgingSlowest: slowestValue(r.edgingSlowest) ?? DEFAULT_SETTINGS.edgingSlowest,
     edgingThreshold: clamp(num(r.edgingThreshold) ?? DEFAULT_SETTINGS.edgingThreshold, EDGING_THRESHOLD_MIN, EDGING_THRESHOLD_MAX),
     edgingCooldownSec: clamp(num(r.edgingCooldownSec) ?? DEFAULT_SETTINGS.edgingCooldownSec, 0, EDGING_MAX_SEC),
     edgingRampSec: clamp(num(r.edgingRampSec) ?? DEFAULT_SETTINGS.edgingRampSec, 0, EDGING_MAX_SEC),

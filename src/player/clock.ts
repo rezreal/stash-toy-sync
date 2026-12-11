@@ -4,16 +4,21 @@
 // One page-wide clock (runtime.ts); the player slot feeds it the media
 // events, the scene binder scene changes and offset changes.
 //
-//   scriptMs() = video time × 1000 + scene offset + latency setting
+//   scriptMs() = video time × 1000 + scene offset + latency setting × rate
+//
+// The latency is the devices' delay in real time; at a slowed playback rate
+// it covers less script time.
 //
 // Each call re-reads the DOM (one getElementById and a querySelector inside
 // the player root): the <video> is replaced on some player re-inits, and it
 // is cheap enough for 100 calls a second.
 import type { PlaybackClock, PlaybackEvent } from "../devices/types.ts";
 import { createListeners } from "../util/timers.ts";
-import { findPlayer, findVideo, readPlayback, VIDEO_PLAYER_ID, type RootLike } from "./playback.ts";
+import { findPlayer, findVideo, rateOf, readPlayback, VIDEO_PLAYER_ID, type RootLike } from "./playback.ts";
 
 export interface VideoClock extends PlaybackClock {
+  /** the playback rate, 1 = normal speed (1 without a video) */
+  rate(): number;
   /** the video's own time in ms (no offset, no latency); undefined without a video */
   videoMs(): number | undefined;
   /** the scene offset in ms (the binder sets it from the scene's mapping) */
@@ -80,14 +85,20 @@ export function createVideoClock(opts: VideoClockOptions = {}): VideoClock {
     return Number.isFinite(sec) ? sec * 1000 : undefined;
   }
 
+  function rate(): number {
+    const r = root();
+    return rateOf(findVideo(r), findPlayer(r, getters));
+  }
+
   return {
     scriptMs() {
       const v = videoMs();
       if (v === undefined) return undefined;
       const l = latency();
-      return v + offset + (Number.isFinite(l) ? l : 0);
+      return v + offset + (Number.isFinite(l) ? l * rate() : 0);
     },
     videoMs,
+    rate,
     playing: () => readPlayback(root(), getters).playing,
     onChange: (cb) => listeners.add(cb),
     setOffsetMs(ms) {

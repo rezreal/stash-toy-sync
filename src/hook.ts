@@ -16,7 +16,7 @@
 //   threshold, share } when arousal climbs to the nudge level, "toysync:edge"
 //   { at, arousal, threshold, edges } for every edge it held and "toysync:orgasm" { at, allowed,
 //   rhythmic } for every orgasm it detected; "toysync:status" carries
-//   `edging` { armed, phase, arousal, threshold, gain, edges }
+//   `edging` { armed, phase, arousal, threshold, gain, edges, peak, rate }
 // - legacy "lovense:status" { ...Lovense status } for one more version
 //   (device entries carry instanceId and name: several devices of one kind
 //   are possible)

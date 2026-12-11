@@ -13,6 +13,7 @@ import { useDeviceEntries, useEdging, useGain, useSyncedSettings } from "../ui/h
 import { readPlayback, VIDEO_PLAYER_ID } from "./playback.ts";
 import { ToySyncBar } from "./ToySyncBar.tsx";
 import { shouldRender, type ScriptState } from "./view.ts";
+import { tagNames } from "../edging/scene.ts";
 
 export const TICK_MS = 50;
 const MEDIA_EVENTS = ["pause", "play", "playing", "ended", "seeking", "seeked", "waiting", "emptied"];
@@ -24,6 +25,8 @@ export interface StashScene {
   /** stash's SceneData fragment carries both */
   custom_fields?: Record<string, unknown> | null;
   files?: (StashFileLike & { duration?: number; path?: string })[] | null;
+  /** stash's SceneData fragment: SlimTagData */
+  tags?: ({ name?: string | null; aliases?: (string | null)[] | null } | null)[] | null;
 }
 
 interface ScriptLoad {
@@ -92,14 +95,23 @@ export function ToySyncSlot(props: { scene?: StashScene }) {
 
   // the open scene: nudges need one, the devices page shows its mapping
   const title = props.scene?.title || undefined;
+  const tags = tagNames(props.scene?.tags);
+  const tagsKey = JSON.stringify(tags);
   React.useEffect(() => {
     if (!sceneId) {
       rt.scene.set(undefined);
       return;
     }
     const mapping = rt.engine.mapping();
-    rt.scene.set({ id: sceneId, interactive, scriptState: interactive ? load.state : "none", ...(title ? { title } : {}), ...(mapping ? { mapping } : {}) });
-  }, [rt, sceneId, title, interactive, load, settings]);
+    rt.scene.set({
+      id: sceneId,
+      interactive,
+      scriptState: interactive ? load.state : "none",
+      ...(title ? { title } : {}),
+      ...(tags.length > 0 ? { tags } : {}),
+      ...(mapping ? { mapping } : {}),
+    });
+  }, [rt, sceneId, title, interactive, load, settings, tagsKey]);
   React.useEffect(() => () => rt.scene.set(undefined), [rt]);
 
   // devices paired on an earlier visit reconnect without a click
