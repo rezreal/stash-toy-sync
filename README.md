@@ -8,6 +8,18 @@ browser talks to the devices directly over **Web Bluetooth**.
 Devices:
 
 - **Lovense** vibrators (built in).
+- More Bluetooth vibrators, each its own device kind: **We-Vibe**, **Magic
+  Motion** (also FitCute, Lovelife, G Vibe), **Kiiroo / OhMiBod** vibrators,
+  **Svakom**, **Lovehoney**, **Vibratissimo**, **Zalo**, and **Hismith**
+  machines (the script's intensity sets the speed). They behave like a
+  Lovense toy (Vibration target, Strength and Minimum level apply), on each
+  model's own scale; toys with several motors drive the first. See *Other
+  Bluetooth vibrators*.
+- Bluetooth **strokers**: **Kiiroo** (Keon, Onyx+, Onyx 2, Titan, Launch),
+  **The Handy** (over Bluetooth, firmware 3+), **Vorze Piston** and
+  **ServeU**. Like TCode they follow the script themselves: the channel mapped
+  to *Position* (by default the stroke) is sent as "go to this position in this
+  time" at every script point. See *Bluetooth strokers*.
 - **DG-Lab Coyote 2.0 / 3.0** e-stim: the plugin is built for them (two
   channels, calibration, nudges); their drivers live in `src/coyote/` and plug
   in through the driver registry (see *For driver authors*). Until they are
@@ -595,7 +607,9 @@ count towards the limits.
 window.addEventListener("toysync:status", (e) => {
   const s = e.detail;
   // { devices: [{ instanceId: "coyote-v3" | "coyote-v3:2" | …, name: "Left",
-  //               kind: "lovense" | "coyote-v2" | "coyote-v3" | "tcode" | "piupiu" | "civet", id,
+  //               kind: "lovense" | "coyote-v2" | "coyote-v3" | "tcode" | "piupiu" | "civet"
+  //                     | "wevibe" | "magicmotion" | "kiiroo" | "svakom" | "lovehoney" | "vibratissimo"
+  //                     | "zalo" | "hismith" | "kiiroo-stroker" | "handy" | "vorze-piston" | "serveu", id,
   //               status: { connection: "disconnected" | "connecting" | "connected" | "error",
   //                         device?, battery?, message?, output?: { a, b? }, needsCalibration?,
   //                         sensor?: { pressure: number | null } } }],
@@ -792,6 +806,45 @@ clock plays again.
 writes, one merge at a time; a key set to `undefined` is removed) and
 `readOtherPluginConfig("TCodePlayer")` for a one-time import. Keep structured
 values as JSON strings.
+
+## Other Bluetooth vibrators
+
+`src/blevibe/protocols.ts` holds one table entry per family: the advertised
+names the picker offers, the command service and characteristic, per-model
+variants (picked by the advertised name: level range, write with or without
+response) and the bytes for a level. The protocols follow the community notes
+(buttplug.io's device configuration) and how XToys drives the same toys over
+Web Bluetooth; none of the vendors publish them. Not every model was tested on
+hardware: a model missing from a family's name list can't be picked, and a toy
+that connects but doesn't move needs its variant checked. A new family is a new
+entry there plus its kind in `BleVibeKind`.
+
+Each toy is sent only level changes (at most one write per 100 ms); Svakom,
+Kiiroo and Vibratissimo toys stop on their own, so their level is resent every
+second. The battery is read from the standard battery service where a toy has
+one. Satisfyer (motor count differs per model), Lelo (needs a button press to
+pair), JoyHub and strokers (Kiiroo Keon, The Handy: positions rather than a
+level) are in *Bluetooth strokers*.
+
+## Bluetooth strokers
+
+`src/blestroker/protocols.ts` holds the families (names, services and the
+bytes for one move: target position and the time to get there; the Kiiroo,
+Vorze and ServeU toys take a speed, computed from distance and time with the
+formulas XToys uses). They share the Bluetooth link with the vibrators
+(`src/ble/link.ts`). Each stroker is self-timed: it reads the scene's script
+and clock, and each time the script passes a point it sends the next point and
+the time left until it, divided by the playback rate (edging slows the video).
+Moves are at least 250 ms apart on Kiiroo and The Handy (XToys' spacing) and
+100 ms on Vorze and ServeU; strokes faster than that are thinned out. The
+mapping's range and invert set the stroke; Strength and Minimum level don't
+apply. Pause, the end of the video and Stop hold the toy where it is. The latency
+setting shifts the script as for every device; Bluetooth adds a little delay of
+its own, so a stroker may need a few tens of ms more.
+
+Not covered: the Handy's Wi-Fi API (Handy Feeling servers), the OSSM,
+NimbleStroker and Fredorch machines (their own, more involved protocols), and
+the first Onyx.
 
 ## Lovense protocol notes
 

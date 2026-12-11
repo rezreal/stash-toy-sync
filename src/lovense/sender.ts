@@ -9,15 +9,21 @@
 //   (usually with an explicit 0).
 // - A failed write forgets what the toy has, so the wanted level is retried
 //   after the interval. That is what makes a final 0 reliable.
-// Time and timers are injected; no DOM.
-import { clampLevel, vibrateCommand } from "./protocol.ts";
+// Time and timers are injected; no DOM. The Lovense driver sends "Vibrate:N;"
+// strings for 0..20; other drivers (src/blevibe) pass their own encode and
+// maxLevel and send bytes.
+import { MAX_LEVEL, vibrateCommand } from "./protocol.ts";
 import { createListeners, defaultNow, GLOBAL_TIMERS, type Timers } from "../util/timers.ts";
 
 export const DEFAULT_MIN_INTERVAL_MS = 100;
 
-export interface LevelSenderOptions {
+export interface LevelSenderOptions<C = string> {
   /** writes one command; resolves when written, rejects on failure */
-  write: (cmd: string) => Promise<void>;
+  write: (cmd: C) => Promise<void>;
+  /** the command for a level; default the Lovense "Vibrate:N;" (only for C = string) */
+  encode?: (level: number) => C;
+  /** the highest level (default 20, the Lovense range) */
+  maxLevel?: number;
   timers?: Timers;
   now?: () => number;
   minIntervalMs?: number;
@@ -26,7 +32,7 @@ export interface LevelSenderOptions {
 }
 
 export interface LevelSender {
-  /** the level the toy should have (rounded and clamped to 0..20) */
+  /** the level the toy should have (rounded and clamped to 0..maxLevel) */
   set(level: number): void;
   wanted(): number;
   /** the level last written successfully; undefined while unknown */
@@ -42,7 +48,10 @@ export interface LevelSender {
   dispose(): void;
 }
 
-export function createLevelSender(opts: LevelSenderOptions): LevelSender {
+export function createLevelSender<C = string>(opts: LevelSenderOptions<C>): LevelSender {
+  const maxLevel = opts.maxLevel ?? MAX_LEVEL;
+  const encode = opts.encode ?? (vibrateCommand as unknown as (level: number) => C);
+  const clamp = (level: number) => (Number.isFinite(level) ? Math.max(0, Math.min(maxLevel, Math.round(level))) : 0);
   const timers = opts.timers ?? GLOBAL_TIMERS;
   const now = opts.now ?? defaultNow;
   const interval = opts.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS;
@@ -90,7 +99,7 @@ export function createLevelSender(opts: LevelSenderOptions): LevelSender {
     lastWriteAt = now();
     let p: Promise<void>;
     try {
-      p = opts.write(vibrateCommand(level));
+      p = opts.write(encode(level));
     } catch (e) {
       p = Promise.reject(e);
     }
@@ -115,7 +124,7 @@ export function createLevelSender(opts: LevelSenderOptions): LevelSender {
 
   return {
     set(level) {
-      wanted = clampLevel(level);
+      wanted = clamp(level);
       pump();
     },
     wanted: () => wanted,

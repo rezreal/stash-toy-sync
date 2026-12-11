@@ -8,6 +8,8 @@ import type { Timers } from "../util/timers.ts";
 import type { ClaimRegistry } from "./claims.ts";
 import type { InstanceInfo } from "./instances.ts";
 import type { DeviceKind, ToyDevice } from "./types.ts";
+import { BLE_VIBE_PROTOCOLS } from "../blevibe/protocols.ts";
+import { BLE_STROKER_PROTOCOLS } from "../blestroker/protocols.ts";
 
 /** What every driver instance shares: the plugin side of its context. */
 export interface DriverBaseContext {
@@ -66,6 +68,9 @@ export const DEFAULT_DRIVER_INFO: Record<DeviceKind, DriverInfo> = {
   tcode: { label: "TCode device", description: "OSR2 / SR6 / SSR1 over USB serial" },
   piupiu: { label: "Hismith PiuPiu", description: "Lube launcher" },
   civet: { label: "DG-Lab Civet", description: "Edging sensor: reads pressure, outputs nothing" },
+  ...(Object.fromEntries(
+    [...BLE_VIBE_PROTOCOLS, ...BLE_STROKER_PROTOCOLS].map((p) => [p.kind, { label: p.label, description: p.description }]),
+  ) as Record<(typeof BLE_VIBE_PROTOCOLS)[number]["kind"] | (typeof BLE_STROKER_PROTOCOLS)[number]["kind"], DriverInfo>),
 };
 
 export function createDriverRegistry(): DriverRegistry {

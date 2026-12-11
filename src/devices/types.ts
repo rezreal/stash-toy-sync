@@ -7,7 +7,10 @@
 // the same contract for connecting and status, output nothing and report
 // readings instead (SensorDevice). Pure types, no runtime code.
 
-export type DeviceKind = "lovense" | "coyote-v2" | "coyote-v3" | "tcode" | "piupiu" | "civet";
+import type { BleVibeKind } from "../blevibe/protocols.ts";
+import type { BleStrokerKind } from "../blestroker/protocols.ts";
+
+export type DeviceKind = "lovense" | "coyote-v2" | "coyote-v3" | "tcode" | "piupiu" | "civet" | BleVibeKind | BleStrokerKind;
 
 /** What the script asks for at one instant, already multiplied by the hook gain. */
 export interface DriveFrame {
