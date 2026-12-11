@@ -14,9 +14,11 @@ import { DRIVERS, driverLabel } from "../devices/registry.ts";
 import type { DeviceKind, ToyDevice } from "../devices/types.ts";
 import { getRuntime, type Runtime } from "../runtime.ts";
 import type { SceneInfo } from "../sync/scene.ts";
-import { EDGING_THRESHOLD_MAX, EDGING_THRESHOLD_MIN, type Settings } from "../sync/settings.ts";
+import { EDGING_DENSITY_MAX, EDGING_DENSITY_MIN, type Settings } from "../sync/settings.ts";
 import { mergePluginConfig } from "../stash/pluginConfig.ts";
-import { arousalShare, edgingNote, slowestText, suggestedThreshold } from "../edging/view.ts";
+import { densityShare, densityText, edgingNote, slowestText, suggestedThreshold } from "../edging/view.ts";
+import { durationText, recordingFileName, type RecordingSummary } from "../edging/recording.ts";
+import { defaultNow } from "../util/timers.ts";
 import { batteryLow } from "../player/view.ts";
 import { useDeviceEntries, useEdging, useLastScene, useSyncedSettings } from "../ui/hooks.ts";
 import { Meter, OutputMeters } from "../ui/Meter.tsx";
@@ -326,19 +328,84 @@ function DeviceCard(props: { rt: Runtime; entry: DeviceEntry }) {
   );
 }
 
+/** record a session's readings and download them, for tuning edging */
+function RecordingControls(props: { rt: Runtime }) {
+  const { rt } = props;
+  const [summary, setSummary] = React.useState<RecordingSummary>(() => rt.recorder.summary(defaultNow()));
+  const started = React.useRef<Date>(new Date());
+  React.useEffect(() => {
+    if (!summary.active) return undefined;
+    const id = setInterval(() => setSummary(rt.recorder.summary(defaultNow())), 1000);
+    return () => clearInterval(id);
+  }, [rt, summary.active]);
+  const start = () => {
+    started.current = new Date();
+    rt.recorder.start(defaultNow(), started.current, rt.recordingSettings());
+    setSummary(rt.recorder.summary(defaultNow()));
+  };
+  const mark = () => {
+    rt.recorder.mark(defaultNow());
+    setSummary(rt.recorder.summary(defaultNow()));
+  };
+  const stop = () => {
+    const file = rt.recorder.stop(defaultNow());
+    setSummary(rt.recorder.summary(defaultNow()));
+    if (!file) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = recordingFileName(started.current);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+  return (
+    <details>
+      <summary>Recording a session</summary>
+      <p className="toysync-muted">
+        Records every sensor reading with the density at that moment, each contraction counted, and what edging did,
+        to tune edging from. Press <em>Mark</em> when you are at the edge. The file stays on this computer until you
+        send it; it holds times and pressures only, nothing about the scene.
+      </p>
+      <div className="toysync-card-line">
+        {summary.active ? (
+          <>
+            <span className="toysync-reading" role="status">
+              {summary.truncated ? "Stopped at " : "Recording "}
+              {durationText(summary.ms)}: {summary.readings} readings, {summary.contractions} contractions,{" "}
+              {summary.marks} mark{summary.marks === 1 ? "" : "s"}
+            </span>
+            <button type="button" className="btn btn-secondary btn-sm toysync-btn" onClick={mark} disabled={summary.truncated}>
+              Mark: at the edge
+            </button>
+            <button type="button" className="btn btn-primary btn-sm toysync-btn" onClick={stop}>
+              Stop and download
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn btn-secondary btn-sm toysync-btn" onClick={start}>
+            Start recording
+          </button>
+        )}
+      </div>
+    </details>
+  );
+}
+
 /** what edging is doing, and how it works */
 function EdgingSection(props: { rt: Runtime; settings: Settings }) {
   const { rt, settings } = props;
   const edging = useEdging(rt.edging);
   const note = edgingNote(edging);
-  const suggested = suggestedThreshold(edging.peak, EDGING_THRESHOLD_MIN, EDGING_THRESHOLD_MAX);
+  const suggested = suggestedThreshold(edging.peak, EDGING_DENSITY_MIN, EDGING_DENSITY_MAX);
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | undefined>(undefined);
   const useSuggested = () => {
     if (suggested === undefined || saving) return;
     setSaving(true);
     setSaveError(undefined);
-    mergePluginConfig(PLUGIN_ID, { edgingThreshold: suggested })
+    mergePluginConfig(PLUGIN_ID, { edgingDensity: suggested })
       .catch((err: unknown) => setSaveError(err instanceof Error ? err.message : String(err)))
       .finally(() => setSaving(false));
   };
@@ -348,30 +415,33 @@ function EdgingSection(props: { rt: Runtime; settings: Settings }) {
         Edging
       </h2>
       <p>
-        With a pressure sensor connected, the plugin can hold the output back when you get close: contractions add up
-        to an arousal value that fades within seconds. The output weakens as it climbs; at the edge (arousal{" "}
-        {settings.edgingThreshold}) every device stops for {settings.edgingCooldownSec}–{settings.edgingCooldownSec + 1} s
+        With a pressure sensor connected, the plugin can hold the output back when you get close: it counts your
+        contractions and how densely they come, in contractions per minute over about the last{" "}
+        {settings.edgingWindowSec} s. How hard each one is doesn't matter. The output weakens from half the edge on; at
+        the edge ({densityText(settings.edgingDensity)}) every device stops for {settings.edgingCooldownSec}–{settings.edgingCooldownSec + 1} s
         and then comes back over {settings.edgingRampSec} s. It only ever lowers the output, and without a sensor
         reading nothing outputs while it is on. Devices with a nudge give one on the way there (
         {edgingNudgeText(settings.edgingNudgePercent)}), and the video slows down with every device following it (
         {slowestText(settings.edgingSlowest)}; a scene can choose its own in its Interactive tab).
       </p>
       <div className="toysync-card-line">
-        <span className="toysync-muted">Arousal</span>
-        <Meter value={arousalShare(edging)} label="Arousal, as a share of the edge" />
+        <span className="toysync-muted">Contractions</span>
+        <Meter value={densityShare(edging)} label="Contractions per minute, as a share of the edge" />
         <span className="toysync-reading">
-          {edging.arousal.toFixed(1)} / {edging.threshold}
+          {Math.round(edging.density)} / {edging.threshold} per minute
         </span>
       </div>
       <div className="toysync-card-line">
         <span className="toysync-muted">Highest so far</span>
-        <span className="toysync-reading">{edging.peak.toFixed(1)}</span>
+        <span className="toysync-reading">
+          {densityText(edging.peak)} ({edging.contractions} counted)
+        </span>
         <button type="button" className="btn btn-secondary btn-sm toysync-btn" onClick={() => rt.edging.resetPeak()}>
           Reset
         </button>
-        {suggested !== undefined && suggested !== settings.edgingThreshold && (
+        {suggested !== undefined && suggested !== settings.edgingDensity && (
           <button type="button" className="btn btn-secondary btn-sm toysync-btn" disabled={saving} onClick={useSuggested}>
-            {saving ? "Saving…" : `Set threshold to ${suggested}`}
+            {saving ? "Saving…" : `Set threshold to ${suggested} per minute`}
           </button>
         )}
       </div>
@@ -385,7 +455,8 @@ function EdgingSection(props: { rt: Runtime; settings: Settings }) {
         <ol className="toysync-list">
           <li>
             Connect the sensor, then insert and inflate the plug as you will wear it. Zeroing isn't needed: only
-            changes count.
+            changes count. Each contraction should count once (watch <em>counted</em>); breathing or shifting
+            shouldn't.
           </li>
           <li>Measure in a scene without the edging tag (or switch edging off in its Interactive tab), so nothing is held back.</li>
           <li>
@@ -393,21 +464,22 @@ function EdgingSection(props: { rt: Runtime; settings: Settings }) {
             three times.
           </li>
           <li>
-            <em>Highest so far</em> is now the arousal you reach at the edge. <em>Set threshold</em> takes 90 % of it,
+            <em>Highest so far</em> is now the density you reach at the edge. <em>Set threshold</em> takes 90 % of it,
             so the hold comes a little earlier.
           </li>
           <li>
             Then play an edging scene: if it holds without reason (moving or coughing also squeezes the sensor), raise
-            the threshold; if it holds too late, lower it.
+            the threshold; if it holds too late, lower it. A shorter <em>Edging window</em> (plugin settings) reacts faster
+            but jumps more.
           </li>
         </ol>
         <p className="toysync-muted">
-          Reset before measuring again: going over the edge, or measuring with a different fit, gives a much higher
-          value. Arousal is a score without a unit, not a pressure: it adds up how far each contraction rises. The resting
-          pressure doesn't matter, but how far the plug is inflated changes how high they rise. Measure again when that
-          changes.
+          Reset before measuring again: going over the edge gives a much higher value. A contraction counts when the
+          pressure rises and falls back; how far it has to rise follows your own contractions (a quarter of the usual
+          one, at least 0.5 kPa, within 0.8 s), so the resting pressure and how far the plug is inflated hardly matter.
         </p>
       </details>
+      <RecordingControls rt={rt} />
       <div className={note?.attention ? "toysync-message toysync-warning" : "toysync-muted"} role="status">
         {note
           ? note.text

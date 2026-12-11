@@ -24,7 +24,8 @@ describe("parseSettings", () => {
       edgingTag: "edging",
       edgingNudgePercent: 80,
       edgingSlowest: 0.5,
-      edgingThreshold: 4,
+      edgingDensity: 20,
+      edgingWindowSec: 15,
       edgingCooldownSec: 3,
       edgingRampSec: 30,
     });

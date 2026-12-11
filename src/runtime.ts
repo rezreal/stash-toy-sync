@@ -7,6 +7,7 @@
 import { createDeviceManager, type DeviceManager } from "./devices/manager.ts";
 import { createEdgingController, SENSOR_STALE_MS, type EdgingController } from "./edging/controller.ts";
 import { knockOnEdge } from "./edging/knock.ts";
+import { createRecorder, type Recorder, type RecordingSettings } from "./edging/recording.ts";
 import { edgingInScene } from "./edging/scene.ts";
 import type { DriverBaseContext } from "./devices/registry.ts";
 import type { LovenseToy } from "./lovense/toy.ts";
@@ -32,6 +33,10 @@ export interface Runtime {
   engine: SyncEngine;
   /** holds the output at the edge from a pressure sensor's readings (src/edging/controller.ts) */
   edging: EdgingController;
+  /** records the sensor's readings and what edging did, for a download (src/edging/recording.ts) */
+  recorder: Recorder;
+  /** the edging settings a recording notes */
+  recordingSettings(): RecordingSettings;
   /** the nudge limits of the hook contract (cooldown, per minute, scene open) */
   nudges: NudgeLimiter;
   /** the scene open in the player, and the last one */
@@ -94,7 +99,8 @@ export function getRuntime(): Runtime {
       const s = settings.get();
       return {
         active: edgingScene().active,
-        threshold: s.edgingThreshold,
+        threshold: s.edgingDensity,
+        windowMs: s.edgingWindowSec * 1000,
         cooldownMs: s.edgingCooldownSec * 1000,
         rampMs: s.edgingRampSec * 1000,
         nudgeShare: s.edgingNudgePercent / 100,
@@ -114,6 +120,30 @@ export function getRuntime(): Runtime {
     sensor = e.instanceId;
     sensorAt = e.at;
     edging.reading(e.pressure, e.at);
+    if (recorder.active()) recorder.reading(e.pressure, e.at, edging.status().density);
+  });
+  // a recording follows the sensor and edging (nothing is recorded until it is started)
+  const recorder = createRecorder();
+  const recordingSettings = (): RecordingSettings => {
+    const s = settings.get();
+    return {
+      density: s.edgingDensity,
+      windowSec: s.edgingWindowSec,
+      cooldownSec: s.edgingCooldownSec,
+      rampSec: s.edgingRampSec,
+      nudgePercent: s.edgingNudgePercent,
+      slowest: sceneEdging()?.slowest ?? s.edgingSlowest,
+    };
+  };
+  edging.onContraction((c) => recorder.contraction(c.at, c.height));
+  edging.onEdge((e) => recorder.event("edge", e.at, { density: e.density, edges: e.edges }));
+  edging.onApproach((e) => recorder.event("approach", e.at, { density: e.density }));
+  edging.onOrgasm((e) => recorder.event("orgasm", e.at, { allowed: e.allowed, rhythmic: e.rhythmic }));
+  let recordedPhase: string | undefined;
+  edging.onChange((st) => {
+    if (!recorder.active() || st.phase === recordedPhase) return;
+    recordedPhase = st.phase;
+    recorder.event("phase", defaultNow(), { phase: st.phase, gain: st.gain, rate: st.rate });
   });
   // getting close while release is denied gets a nudge (within the nudge limits)
   knockOnEdge({ edging, share: () => settings.get().edgingNudgePercent / 100, nudges, nudgeAll: () => manager.nudgeAll(), sceneOpen: () => scene.open() !== undefined });
@@ -134,6 +164,8 @@ export function getRuntime(): Runtime {
     gains,
     engine,
     edging,
+    recorder,
+    recordingSettings,
     nudges,
     scene,
     clock,

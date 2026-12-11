@@ -35,7 +35,8 @@ function rig(active = false) {
     now: clock.now,
     timers: clock,
     random: () => 0,
-    settings: () => ({ active, threshold: 4, cooldownMs: 3000, rampMs: 10_000, nudgeShare, slowest: 1 }),
+    // a 4 s window: one fresh contraction is 15 per minute, two quick ones pass 20
+    settings: () => ({ active, threshold: 20, windowMs: 4000, cooldownMs: 3000, rampMs: 10_000, nudgeShare, slowest: 1 }),
     playing: () => true,
     setGain: (g) => gains.set("toysync.edging", g),
     setHeld: (h) => manager.setHeld(h),
@@ -59,7 +60,8 @@ function rig(active = false) {
 }
 
 const CALM = new Array<number>(5).fill(1);
-const SQUEEZE = [1, 4, 7, 4, 1];
+/** two quick contractions: the edge */
+const SQUEEZE = [1, 4, 7, 4, 1, 1, 4, 7, 4, 1];
 
 describe("the manager's hold", () => {
   it("takes the program from self-timed devices and gives it back", () => {
@@ -98,7 +100,7 @@ describe("edging through the hook", () => {
     assert.equal(r.gains.gain(), 0);
     assert.equal(r.manager.held(), true);
     assert.equal(r.edges.length, 1);
-    assert.deepEqual(Object.keys(r.edges[0]!).sort(), ["arousal", "at", "edges", "threshold"]);
+    assert.deepEqual(Object.keys(r.edges[0]!).sort(), ["at", "density", "edges", "threshold"]);
     const last = r.statuses.at(-1)!;
     assert.equal(last.edging!.phase, "cooldown");
     assert.equal(last.gain, 0);
@@ -114,7 +116,7 @@ describe("edging through the hook", () => {
     r.gains.set("skilltree", 0.5);
     r.feed(CALM);
     assert.equal(r.gains.gain(), 0.5);
-    r.feed([1, 2, 3, 2, 1]);
+    r.feed([1, 2, 3, 2, 1]); // one contraction: 15 per minute, three quarters of the edge
     assert.ok(r.gains.gain() < 0.4 && r.gains.gain() > 0, `gain ${r.gains.gain()}`);
   });
 
@@ -144,9 +146,9 @@ describe("edging through the hook", () => {
     assert.equal(r.orgasms[0]!.rhythmic, true);
   });
 
-  it("a moving arousal alone isn't a status change of its own", () => {
-    const a: ToySyncStatus = { devices: [], frame: null, gain: 1, edging: { armed: true, phase: "running", arousal: 1, threshold: 4, gain: 1, edges: 0, peak: 1, rate: 1 } };
-    const b: ToySyncStatus = { ...a, edging: { ...a.edging!, arousal: 1.7, peak: 1.7 } };
+  it("a moving density alone isn't a status change of its own", () => {
+    const a: ToySyncStatus = { devices: [], frame: null, gain: 1, edging: { armed: true, phase: "running", density: 5, threshold: 20, gain: 1, edges: 0, peak: 5, contractions: 2, rate: 1 } };
+    const b: ToySyncStatus = { ...a, edging: { ...a.edging!, density: 7.5, peak: 7.5, contractions: 3 } };
     const c: ToySyncStatus = { ...a, edging: { ...a.edging!, phase: "cooldown" } };
     assert.equal(stableToySyncKey(a), stableToySyncKey(b));
     assert.notEqual(stableToySyncKey(a), stableToySyncKey(c));
@@ -180,7 +182,7 @@ describe("a knock at the edge", () => {
   it("nudges on the approach instead, when the level is below the edge", () => {
     const r = knocking(true, 4000, 0.25);
     r.feed(CALM);
-    r.feed([1, 1.6, 2.2, 1.6, 1]); // 1.2 kPa: over a quarter of the threshold, under the edge
+    r.feed([1, 1.6, 2.2, 1.6, 1]); // one contraction: 15 per minute, over a quarter of the threshold, under the edge
     assert.equal(r.edges.length, 0);
     assert.equal(nudgesOf(r.toy), 1);
     r.feed(SQUEEZE);
@@ -226,24 +228,33 @@ describe("a knock at the edge", () => {
 });
 
 describe("edging settings", () => {
-  it("default to the tag “edging”, 4, 3 s and 30 s, and are read leniently", () => {
+  it("default to the tag “edging”, 20 per minute over 15 s, 3 s and 30 s, and are read leniently", () => {
     assert.deepEqual(
-      { e: DEFAULT_SETTINGS.edgingTag, t: DEFAULT_SETTINGS.edgingThreshold, c: DEFAULT_SETTINGS.edgingCooldownSec, r: DEFAULT_SETTINGS.edgingRampSec },
-      { e: "edging", t: 4, c: 3, r: 30 },
+      {
+        e: DEFAULT_SETTINGS.edgingTag,
+        d: DEFAULT_SETTINGS.edgingDensity,
+        w: DEFAULT_SETTINGS.edgingWindowSec,
+        c: DEFAULT_SETTINGS.edgingCooldownSec,
+        r: DEFAULT_SETTINGS.edgingRampSec,
+      },
+      { e: "edging", d: 20, w: 15, c: 3, r: 30 },
     );
-    const s = parseSettings({ edgingTag: "  Denial ", edgingThreshold: "2,5", edgingCooldownSec: -4, edgingRampSec: 99999 });
+    const s = parseSettings({ edgingTag: "  Denial ", edgingDensity: "12,5", edgingWindowSec: 1, edgingCooldownSec: -4, edgingRampSec: 99999 });
     assert.equal(s.edgingTag, "Denial");
     assert.equal(parseSettings({ edgingTag: "" }).edgingTag, "", "cleared: no scene by tag");
-    assert.equal(s.edgingThreshold, 2.5);
+    assert.equal(s.edgingDensity, 12.5);
+    assert.equal(s.edgingWindowSec, 3);
+    assert.equal(parseSettings({ edgingWindowSec: 600 }).edgingWindowSec, 60);
     assert.equal(s.edgingCooldownSec, 0);
     assert.equal(s.edgingRampSec, 600);
-    assert.equal(parseSettings({ edgingThreshold: 0 }).edgingThreshold, 0.2, "never 0: everything would count as the edge");
-    assert.equal(parseSettings({ edgingThreshold: "x" }).edgingThreshold, 4);
+    assert.equal(parseSettings({ edgingDensity: 0 }).edgingDensity, 2, "never 0: everything would count as the edge");
+    assert.equal(parseSettings({ edgingDensity: "x" }).edgingDensity, 20);
+    assert.equal(parseSettings({ edgingThreshold: 4 }).edgingDensity, 20, "0.5's arousal threshold is on another scale: ignored");
   });
 
   it("are summarized on the devices page", () => {
     const rows = new Map(settingsRows(DEFAULT_SETTINGS));
-    assert.match(rows.get("Edging")!, /^in scenes tagged “edging”: edge at arousal 4, nudge at 80 % of it, slows to 0.5×, 3 s cooldown, 30 s back up/);
+    assert.match(rows.get("Edging")!, /^in scenes tagged “edging”: edge at 20 contractions per minute \(over 15 s\), nudge at 80 % of it, slows to 0.5×, 3 s cooldown, 30 s back up/);
     assert.match(new Map(settingsRows({ ...DEFAULT_SETTINGS, edgingTag: "" })).get("Edging")!, /^only in scenes that switch it on/);
   });
 });

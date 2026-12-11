@@ -358,14 +358,23 @@ and a Coyote never reconnects to a Civet by its name.
 ## Edging
 
 With a pressure sensor connected, Toy Sync can hold the output back when you
-get close. The method follows the
+get close. How close is measured by how densely your contractions come, not
+by how hard: the control loop (cooldown, ramp) follows the
 [Edge-o-Matic](https://github.com/MausTec/edge-o-matic-3000)'s (reimplemented
-here; an improvement on the older nogasm).
+here), the measure doesn't.
 
-**Arousal.** A contraction shows as a pressure peak. Each peak adds its
-height above the dip before it to an *arousal* score, which fades
-all the time (60 % is left after a second). Peaks smaller than a tenth of
-the threshold are noise; slow drift adds nothing.
+**Contractions and their density.** A contraction is a quick rise of the
+pressure (within 0.8 s, so breathing and drift don't count) followed by a
+fall back by at least half of it; it counts once, when it
+falls, so a squeeze held for a while is one. How far it has to rise follows
+your own contractions: a quarter of the usual one (the median of the last
+10), at least 0.5 kPa. Past that, a light one counts as much as a hard one,
+so the resting pressure and how far the plug is inflated hardly matter.
+Two within 0.3 s are one; a rise that hasn't come down after 15 s (drift, a
+held clench) isn't one. The **density** is contractions per minute over the
+last *Edging window* (default 15 s): each contraction weighs less the older
+it is (about a third after one window), so a steady rhythm of one every 3 s
+reads 20 per minute, and a change shows within about one window.
 
 **When it applies.** Only in *edging scenes*, while one plays:
 
@@ -382,24 +391,25 @@ one `allow: false` is enough to arm it again.
 
 **What it does while armed:**
 
-- The output is multiplied by `1 − arousal / threshold`: it weakens as
-  arousal climbs (as a gain, so intensity and channels, never balance or
-  speed; it multiplies with the gain of other plugins).
-- **At the edge** (arousal above *Edging threshold* while the video plays):
+- The output stays full up to half the threshold (contractions come all the
+  time while you are aroused at all), then weakens to 0 at the threshold (as
+  a gain, so intensity and channels, never balance or speed; it multiplies
+  with the gain of other plugins).
+- **At the edge** (density above *Edging threshold* while the video plays):
   the output goes to 0 and devices that time their own motion (TCode, PiuPiu)
   stop, for *Edging cooldown* plus up to 1 s at random. The cooldown starts
-  over for as long as arousal stays above the threshold.
+  over for as long as the density stays above the threshold.
 - Then the output comes back from 0 over *Edging ramp*. Self-timed devices
   don't read the gain: they resume at full when the hold ends.
-- **A nudge on the way there.** When arousal climbs to *Edging nudge at*
+- **A nudge on the way there.** When the density climbs to *Edging nudge at*
   (default 80 % of the threshold), devices that have a nudge give one (the
   e-stim devices' sharp burst at the calibrated nudge level), as a warning
-  before the hold: once per climb, again only after arousal fell back under
+  before the hold: once per climb, again only after the density fell back under
   half that level, and within the usual nudge limits. 100 = only when the
   edge itself is taken, 0 = no nudge. The hold doesn't silence nudges.
 - **Slowing down on the way there.** From the approach (the *Edging nudge
   at* level; at 80 % of the threshold when that is 0 or 100) the video slows
-  down as arousal climbs, down to *Edging slowdown* (default 0.5×) at the
+  down as the density climbs, down to *Edging slowdown* (default 0.5×) at the
   threshold. It stays there during the cooldown and comes back up to your
   speed with the output over *Edging ramp*. Every device follows the video's
   time, so strokers move slower, and speed-based output (vibration in speed
@@ -413,35 +423,42 @@ one `allow: false` is enough to arm it again.
 - **No sensor, no output.** While armed and the sensor gives no reading
   (not connected, out of range, battery empty), everything is held, and the
   bar under the player says so. When it returns, the output ramps up again.
-- When release ends while arousal is already over the threshold, the hold
+- When release ends while the density is already over the threshold, the hold
   applies at once.
 
 Edging only ever lowers the output and the playback speed.
 
 **Orgasm detection.** Independently of all that, a held clench (5 s) or a
-steady rhythm of at least 4 contractions 0.5–1.2 s apart, at high arousal, is
+steady rhythm of at least 4 contractions 0.5–1.2 s apart, at a high density, is
 reported as `toysync:orgasm`, with whether release was allowed.
 
-**Finding your threshold.** The default threshold (4) is a starting point,
-not a measured value. `/toysync` has an *Edging* section with a live arousal
-meter and the highest arousal seen so far:
+**Finding your threshold.** The defaults (20 per minute over 15 s) are a
+starting point, not measured values. `/toysync` has an *Edging* section with a
+live density meter, the highest density seen so far and the contractions
+counted:
 
 1. Connect the sensor, then insert and inflate the plug as you will wear it.
-   Zeroing isn't needed: arousal counts changes, not the pressure itself.
+   Zeroing isn't needed: only rises and falls count, not the pressure itself.
+   Each contraction should count once; breathing or shifting shouldn't.
 2. Measure in a scene without the edging tag (or switch edging off in its
    *Interactive* tab), so nothing is held back while you measure.
 3. Press *Reset*, play a scene and stop by hand right before the point of no
    return, two or three times.
-4. *Highest so far* is the arousal you reach at the edge; *Set threshold*
+4. *Highest so far* is the density you reach at the edge; *Set threshold*
    saves 90 % of it as the threshold.
 5. Play an edging scene: if it holds without reason (moving or coughing also
    squeezes the sensor), raise the threshold; if it holds too late, lower it.
+   A shorter *Edging window* reacts faster but jumps more.
 
-Arousal is a score without a unit, not a pressure: it adds up how far each
-contraction rises. The resting
-pressure doesn't enter, but how far the plug is inflated changes how high
-they rise: measure again when that changes, and reset first (going over the edge gives a much higher
-value).
+Reset before measuring again: going over the edge gives a much higher value.
+
+**Recording a session.** *Recording a session* in the same section records
+every reading with the density at that moment, each contraction counted
+(with its rise), marks you set with *Mark: at the edge*, and what edging did
+(phases, approaches, edges, orgasms), for up to an hour. *Stop and download*
+saves it as `toysync-edging-<date>-<time>.json`: times in ms since the start,
+pressures in kPa, the edging settings, nothing about the scene. It is meant
+for tuning the detection and its defaults from real sessions.
 
 **Batteries.** A connected device at 20 % or less is pointed out under the
 player and on its card, before you press play.
@@ -545,9 +562,10 @@ Settings › Plugins › Toy Sync. All optional.
 | `estimSpeedMinHz` | NUMBER | 10 | e-stim pulse frequency at speed 0 |
 | `estimSpeedMaxHz` | NUMBER | 100 | e-stim pulse frequency at speed 1 (must be above the minimum, else both defaults apply) |
 | `edgingTag` | STRING | `edging` | the tag (name or alias, case ignored) that makes a scene an edging scene; empty = none (a scene can still switch edging on in its *Interactive* tab) |
-| `edgingThreshold` | NUMBER | 4 | arousal that counts as the edge (0.2–200) |
+| `edgingDensity` | NUMBER | 20 | contractions per minute that count as the edge (2–200) |
+| `edgingWindowSec` | NUMBER | 15 | how far back the density looks, s (3–60): a contraction weighs about a third after this long |
 | `edgingSlowest` | NUMBER | 0.5 | slowest playback speed at the edge (1 = no slowdown, 0 = pause at the edge, else 0.1–1); a scene's `toysync_map` can override it |
-| `edgingNudgePercent` | NUMBER | 80 | arousal, in % of the threshold, at which the approach gets a nudge (100 = at the edge, 0 = none) |
+| `edgingNudgePercent` | NUMBER | 80 | the density, in % of the threshold, at which the approach gets a nudge (100 = at the edge, 0 = none) |
 | `edgingCooldownSec` | NUMBER | 3 | seconds without output after an edge, plus up to 1 s at random |
 | `edgingRampSec` | NUMBER | 30 | seconds back up to full after a hold (0 = at once) |
 | `strength` | NUMBER | 100 | Lovense: 0–100 %, caps everything (levels, pulses, Test) |
@@ -621,7 +639,8 @@ window.addEventListener("toysync:status", (e) => {
   //   frame: { intensity, balance, speed, a?, b?, gain? } | null,   // null = silence
   //   gain: 0..1,
   //   edging: { armed, phase: "off" | "running" | "cooldown" | "resuming" | "no-sensor",
-  //             arousal, threshold, gain, edges, peak, rate } }
+  //             density, threshold, gain, edges, peak, contractions, rate } }
+  //   density, threshold, peak: contractions per minute; contractions: counted since the peak was reset
   //   rate: the factor edging puts on the playback speed (1 = none, 0 = paused at the edge)
 });
 ```
@@ -643,10 +662,10 @@ window.dispatchEvent(new CustomEvent("toysync:edging", {
   detail: { source: "skilltree", allow: false },
 }));
 window.addEventListener("toysync:approach", (e) => {
-  // { at, arousal, threshold, share }   arousal reached the nudge level (share of the threshold)
+  // { at, density, threshold, share }   the density reached the nudge level (share of the threshold)
 });
 window.addEventListener("toysync:edge", (e) => {
-  // { at, arousal, threshold, edges }   an edge was taken: the output is held now
+  // { at, density, threshold, edges }   an edge was taken: the output is held now
 });
 window.addEventListener("toysync:orgasm", (e) => {
   // { at, allowed: true | false, rhythmic: true | false }
@@ -664,7 +683,7 @@ and playing), `toysync:edge` once per edge
 is detected, `allowed` telling whether edging was off at that moment. `at` is
 `performance.now()`. The `edging` part of `toysync:status` says what it is
 doing; a change of its phase or edge count is dispatched right away, the
-moving arousal at the pace of the meters. Edging's factor is part of `gain`.
+moving density at the pace of the meters. Edging's factor is part of `gain`.
 
 **Sensor readings**
 

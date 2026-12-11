@@ -5,11 +5,11 @@
 //   going on it only follows downward, so a held clench doesn't become the
 //   new normal.
 // - idle -> sustained: the pressure stands `sustained` kPa above the baseline
-//   while the arousal is at least `gate` of its threshold.
+//   while the contraction density is at least `gate` of its threshold.
 // - sustained -> detected: either the clench holds for `fallbackMs`, or at
 //   least `minPeaks` peaks follow each other `intervalMinMs`..`intervalMaxMs`
 //   apart with a steady rhythm (the contractions of an orgasm come about
-//   0.8 s apart). A rhythm needs only half the arousal gate.
+//   0.8 s apart). A rhythm needs only half the density gate.
 // - detected -> idle once the pressure has been back near the baseline for
 //   `recoveryMs`.
 // At the Civet's 10 readings per second a contraction is 5 to 12 readings:
@@ -26,7 +26,7 @@ export interface OrgasmOptions {
   intervalSpreadMs?: number;
   /** no peak for this long: the rhythm is lost */
   rhythmTimeoutMs?: number;
-  /** the share of the arousal threshold needed to arm, 0..1 */
+  /** the share of the density threshold needed to arm, 0..1 */
   gate?: number;
   recoveryMs?: number;
 }
@@ -46,10 +46,10 @@ export const DEFAULT_ORGASM_OPTIONS: Required<OrgasmOptions> = {
 
 export type OrgasmPhase = "idle" | "sustained" | "rhythmic" | "detected";
 
-/** what one reading is judged against (they follow the edging threshold) */
+/** what one reading is judged against (from the edging threshold and the contractions seen) */
 export interface OrgasmLevels {
-  /** the arousal now and its threshold */
-  arousal: number;
+  /** the contraction density now and its threshold (per minute) */
+  density: number;
   threshold: number;
   /** kPa above the baseline that count as a clench */
   sustained: number;
@@ -142,7 +142,7 @@ export function createOrgasmDetector(options: OrgasmOptions = {}): OrgasmDetecto
       recent.push(pressure);
       if (recent.length > 3) recent.shift();
       const above = pressure - (baseline ?? pressure);
-      const share = levels.threshold > 0 ? levels.arousal / levels.threshold : 1;
+      const share = levels.threshold > 0 ? levels.density / levels.threshold : 1;
       let found: OrgasmDetection | undefined;
 
       switch (phase) {

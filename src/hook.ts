@@ -12,11 +12,12 @@
 //   at } for every reading of an input device (the Civet: 10 per second)
 // - window "toysync:edging" CustomEvent { source, allow: true | false | null }
 //   -> the edging controller (src/edging/controller.ts): a plugin allows or
-//   denies release; it answers with "toysync:approach" { at, arousal,
-//   threshold, share } when arousal climbs to the nudge level, "toysync:edge"
-//   { at, arousal, threshold, edges } for every edge it held and "toysync:orgasm" { at, allowed,
+//   denies release; it answers with "toysync:approach" { at, density,
+//   threshold, share } when the contraction density (per minute) climbs to
+//   the nudge level, "toysync:edge" { at, density, threshold, edges } for
+//   every edge it held and "toysync:orgasm" { at, allowed,
 //   rhythmic } for every orgasm it detected; "toysync:status" carries
-//   `edging` { armed, phase, arousal, threshold, gain, edges, peak, rate }
+//   `edging` { armed, phase, density, threshold, gain, edges, peak, contractions, rate }
 // - legacy "lovense:status" { ...Lovense status } for one more version
 //   (device entries carry instanceId and name: several devices of one kind
 //   are possible)
@@ -161,7 +162,7 @@ export function stableToySyncKey(s: ToySyncStatus): string {
       return { instanceId: d.instanceId, name: d.name, kind: d.kind, id: d.id, status: rest };
     }),
     gain: s.gain,
-    // arousal moves all the time: only what edging is doing is a change of its own
+    // the density moves all the time: only what edging is doing is a change of its own
     edging: s.edging && [s.edging.armed, s.edging.phase, s.edging.edges, s.edging.threshold],
     silent: s.frame === null,
   });

@@ -1,6 +1,8 @@
 // The edging controller: when it is armed, how the output fades and stops at
 // the edge, the cooldown and the ramp back, what happens without a sensor,
-// and what it reports.
+// and what it reports. The rig's window is 6 s, so a fresh contraction adds
+// 10 per minute; the threshold is 20: two quick ones come close, three are
+// the edge.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -16,12 +18,12 @@ import {
   type EdgingSettings,
   type OrgasmEvent,
 } from "../../src/edging/controller.ts";
-import { arousalShare, edgingNote, slowestOptions, slowestText, suggestedThreshold } from "../../src/edging/view.ts";
+import { densityShare, edgingNote, slowestOptions, slowestText, suggestedThreshold } from "../../src/edging/view.ts";
 import { FakeClock } from "../fakes/clock.ts";
 
 function rig(initial: Partial<EdgingSettings> = {}, random = 0) {
   const clock = new FakeClock();
-  let settings: EdgingSettings = { active: true, threshold: 4, cooldownMs: 3000, rampMs: 10_000, nudgeShare: 1, slowest: 1, ...initial };
+  let settings: EdgingSettings = { active: true, threshold: 20, windowMs: 6000, cooldownMs: 3000, rampMs: 10_000, nudgeShare: 1, slowest: 1, ...initial };
   let playing = true;
   const gains: (number | null)[] = [];
   const rates: (number | null)[] = [];
@@ -57,10 +59,17 @@ function rig(initial: Partial<EdgingSettings> = {}, random = 0) {
   };
   /** a calm sensor for `ms` */
   const calm = (ms: number, p = 1) => feed(new Array<number>(Math.round(ms / 100)).fill(p));
-  /** one contraction of `height` kPa */
-  const squeeze = (height: number) => feed([1, 1 + height / 2, 1 + height, 1 + height / 2, 1]);
+  /** one contraction (3 kPa, 0.5 s; it counts on the fourth reading) */
+  const squeeze = () => feed([1, 2.5, 4, 2.5, 1]);
+  /** `n` contractions 0.7 s apart */
+  const burst = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      squeeze();
+      calm(200);
+    }
+  };
   return {
-    clock, c, gains, rates, holds, edges, approaches, orgasms, feed, calm, squeeze,
+    clock, c, gains, rates, holds, edges, approaches, orgasms, feed, calm, squeeze, burst,
     set: (patch: Partial<EdgingSettings>) => {
       settings = { ...settings, ...patch };
       c.refresh();
@@ -75,12 +84,13 @@ describe("edging: when it applies", () => {
   it("is off outside an edging scene, and puts no gain on the output", () => {
     const r = rig({ active: false });
     r.c.refresh();
-    r.squeeze(6);
+    r.burst(3);
     assert.equal(r.c.status().armed, false);
     assert.equal(r.c.status().phase, "off");
     assert.deepEqual(r.gains, [null]);
     assert.equal(r.held(), false);
-    assert.ok(r.c.status().arousal > 0, "the arousal is tracked all the same");
+    assert.ok(r.c.status().density > 0, "the density is tracked all the same");
+    assert.equal(r.c.status().contractions, 3);
     assert.equal(r.clock.pending, 0, "no timer while off");
   });
 
@@ -114,32 +124,47 @@ describe("edging: when it applies", () => {
 });
 
 describe("edging: the output", () => {
-  it("is full while calm, fades as arousal climbs and is 0 at the edge", () => {
+  it("is full while calm and up to half the threshold, then fades toward the edge", () => {
     const r = rig();
     r.calm(500);
     assert.equal(r.gain(), 1);
     assert.equal(r.c.status().phase, "running");
-    r.squeeze(2); // half the threshold
+    r.squeeze(); // 10 per minute: half the threshold
+    assert.equal(r.gain(), 1);
+    r.calm(200);
+    r.squeeze(); // about 19
     const g = r.gain()!;
-    assert.ok(g > 0.3 && g < 0.75, `gain ${g}`);
+    assert.ok(g > 0 && g < 0.5, `gain ${g}`);
     assert.equal(r.edges.length, 0);
     r.calm(8000);
-    assert.equal(r.gain(), 1, "back to full once the arousal has faded");
+    assert.equal(r.gain(), 1, "back to full once the contractions thinned out");
+  });
+
+  it("counts how often, not how hard", () => {
+    const light = rig();
+    const hard = rig();
+    light.calm(500);
+    hard.calm(500);
+    light.feed([1, 1.3, 1.6, 1.3, 1]);
+    hard.feed([1, 5, 9, 5, 1]);
+    assert.equal(light.c.status().density, hard.c.status().density);
+    assert.equal(light.c.status().density, 9.7);
   });
 
   it("stops everything at the edge, holds for the cooldown, then ramps back up", () => {
     const r = rig();
     r.calm(500);
-    r.squeeze(6);
+    r.burst(3);
     assert.equal(r.c.status().phase, "cooldown");
     assert.equal(r.gain(), 0);
     assert.equal(r.held(), true, "the devices the gain doesn't reach are held");
     assert.equal(r.edges.length, 1);
     assert.equal(r.edges[0]!.edges, 1);
-    assert.ok(r.edges[0]!.arousal > 4);
+    assert.ok(r.edges[0]!.density > 20);
+    // over 20 for about 1.7 s more, then the 3 s cooldown
     r.calm(2500);
     assert.equal(r.c.status().phase, "cooldown");
-    r.calm(1000);
+    r.calm(2500);
     assert.equal(r.c.status().phase, "resuming");
     assert.equal(r.held(), false);
     assert.ok(r.gain()! < 0.2, `gain ${r.gain()} just after resuming`);
@@ -152,13 +177,13 @@ describe("edging: the output", () => {
     for (let i = 1; i < r.gains.length; i++) assert.ok(r.gains[i]! >= 0 && r.gains[i]! <= 1);
   });
 
-  it("starts the cooldown over while the arousal stays above the edge, and adds a random extra", () => {
+  it("starts the cooldown over while the density stays above the edge, and adds a random extra", () => {
     const r = rig({}, 0.999);
     r.calm(500);
-    r.squeeze(6);
+    r.burst(3);
     const start = r.clock.t;
-    // keeps clenching for 4 s
-    for (let i = 0; i < 5; i++) r.squeeze(6);
+    // keeps contracting for 4 s
+    r.burst(6);
     assert.equal(r.c.status().phase, "cooldown");
     assert.equal(r.edges.length, 1, "one edge, however long it lasts");
     let waited = 0;
@@ -167,20 +192,20 @@ describe("edging: the output", () => {
       waited += 100;
     }
     assert.ok(r.clock.t - start > 3000 + 2000, "longer than one cooldown");
-    assert.ok(waited >= 3000 + COOLDOWN_JITTER_MS - 200, `waited ${waited} ms after the last squeeze`);
+    assert.ok(waited >= 3000 + COOLDOWN_JITTER_MS - 200, `waited ${waited} ms after the last contraction`);
   });
 
   it("takes no edge right after resuming, nor while the video isn't playing", () => {
     const r = rig({ cooldownMs: 0, rampMs: 0 });
     r.calm(500);
     r.setPlaying(false);
-    r.squeeze(6);
+    r.burst(3);
     assert.equal(r.edges.length, 0, "paused: nothing to hold back");
     assert.equal(r.gain(), 0, "but the output would be 0 anyway");
     r.setPlaying(true);
     r.calm(200);
     assert.equal(r.edges.length, 1);
-    // cooldown 0: resumes at once; arousal is still high, but inside the hold-off no edge is taken
+    // cooldown 0: resumes at once; the density is still high, but inside the hold-off no edge is taken
     r.calm(HOLDOFF_MS - 300);
     assert.equal(r.edges.length, 1);
   });
@@ -210,7 +235,7 @@ describe("edging: the output", () => {
     const r = rig();
     r.c.setAllow("skilltree", true);
     r.calm(500);
-    r.squeeze(6);
+    r.burst(3);
     assert.equal(r.gain(), null, "release allowed: nothing is held");
     assert.equal(r.edges.length, 0);
     r.c.setAllow("skilltree", false);
@@ -222,9 +247,9 @@ describe("edging: the output", () => {
   it("counts edges since it was armed", () => {
     const r = rig({ cooldownMs: 500, rampMs: 0 });
     r.calm(500);
-    r.squeeze(6);
+    r.burst(3);
     r.calm(6000);
-    r.squeeze(6);
+    r.burst(3);
     assert.deepEqual(r.edges.map((e) => e.edges), [1, 2]);
     assert.equal(r.c.status().edges, 2);
     r.set({ active: false });
@@ -256,91 +281,98 @@ describe("edging: the output", () => {
 });
 
 describe("edging in words", () => {
-  const base = { armed: true, arousal: 1, threshold: 4, gain: 0.75, edges: 0, peak: 1, rate: 1 } as const;
+  const base = { armed: true, density: 5, threshold: 20, gain: 0.75, edges: 0, peak: 5, contractions: 3, rate: 1 } as const;
   it("says what it is doing", () => {
     assert.equal(edgingNote(undefined), undefined);
     assert.equal(edgingNote({ ...base, armed: false, phase: "off" }), undefined);
-    assert.equal(edgingNote({ ...base, phase: "running" })!.text, "Edging: arousal 25 % of the edge.");
+    assert.equal(edgingNote({ ...base, phase: "running" })!.text, "Edging: 5 of 20 contractions per minute.");
     assert.equal(edgingNote({ ...base, phase: "cooldown", gain: 0, edges: 2 })!.text, "Edging: at the edge, holding (2 edges).");
     assert.equal(edgingNote({ ...base, phase: "resuming", gain: 0.4, edges: 1 })!.text, "Edging: coming back, output at 40 % (1 edge).");
     assert.match(edgingNote({ ...base, phase: "no-sensor", gain: 0 })!.text, /no reading.*charged/);
-    assert.equal(arousalShare({ ...base, phase: "running", arousal: 9 }), 1);
-    assert.equal(arousalShare({ ...base, phase: "running", threshold: 0 }), 0);
+    assert.equal(densityShare({ ...base, phase: "running" }), 0.25);
+    assert.equal(densityShare({ ...base, phase: "running", density: 40 }), 1);
+    assert.equal(densityShare({ ...base, phase: "running", threshold: 0 }), 0);
   });
 });
 
 describe("the approach to an edge", () => {
   it("is reported once per climb, at the configured share of the threshold", () => {
-    const r = rig({ threshold: 10, nudgeShare: 0.5 });
+    const r = rig({ nudgeShare: 0.6 });
     r.calm(500);
-    r.squeeze(3);
+    r.squeeze(); // 10: under the nudge level (12)
     assert.equal(r.approaches.length, 0);
-    r.squeeze(4);
+    r.calm(200);
+    r.squeeze(); // about 19
     assert.equal(r.approaches.length, 1);
-    assert.equal(r.approaches[0]!.share, 0.5);
-    assert.ok(r.approaches[0]!.arousal >= 5);
+    assert.equal(r.approaches[0]!.share, 0.6);
+    assert.ok(r.approaches[0]!.density >= 12);
     assert.equal(r.edges.length, 0);
     // still up there: not again
-    r.squeeze(3);
+    r.calm(1000);
     assert.equal(r.approaches.length, 1);
     // calmed below the re-arm level, then up again: once more
-    r.calm(8000);
-    assert.ok(r.c.status().arousal < 5 * REARM_SHARE);
-    r.squeeze(6);
+    r.calm(20_000);
+    assert.ok(r.c.status().density < 12 * REARM_SHARE);
+    r.burst(2);
     assert.equal(r.approaches.length, 2);
   });
 
   it("isn't reported at share 0 or 1, while paused, or while edging is off", () => {
     for (const nudgeShare of [0, 1]) {
-      const r = rig({ threshold: 10, nudgeShare });
+      const r = rig({ nudgeShare });
       r.calm(500);
-      r.squeeze(8);
+      r.burst(3);
       assert.equal(r.approaches.length, 0);
     }
-    const paused = rig({ threshold: 10, nudgeShare: 0.5 });
+    const paused = rig({ nudgeShare: 0.5 });
     paused.setPlaying(false);
     paused.calm(500);
-    paused.squeeze(8);
+    paused.burst(3);
     assert.equal(paused.approaches.length, 0);
-    const off = rig({ threshold: 10, nudgeShare: 0.5, active: false });
+    const off = rig({ nudgeShare: 0.5, active: false });
     off.calm(500);
-    off.squeeze(8);
+    off.burst(3);
     assert.equal(off.approaches.length, 0);
   });
 });
 
-describe("the highest arousal", () => {
-  it("is kept, also while edging is off, until it is reset", () => {
-    const r = rig({ active: false, threshold: 10 });
+describe("the highest density", () => {
+  it("is kept with the contractions counted, also while edging is off, until it is reset", () => {
+    const r = rig({ active: false });
     r.calm(500);
-    r.squeeze(6);
+    r.burst(2);
     const peak = r.c.status().peak;
-    assert.ok(peak > 4 && peak <= 6, String(peak));
+    assert.ok(peak > 15 && peak <= 20, String(peak));
+    assert.equal(r.c.status().contractions, 2);
     r.calm(8000);
     assert.equal(r.c.status().peak, peak);
     r.c.resetPeak();
     assert.equal(r.c.status().peak, 0);
+    assert.equal(r.c.status().contractions, 0);
+    r.burst(1);
+    assert.equal(r.c.status().contractions, 1);
   });
 
-  it("suggests a threshold a little under it", () => {
-    assert.equal(suggestedThreshold(0, 0.2, 200), undefined);
-    assert.equal(suggestedThreshold(0.1, 0.2, 200), undefined);
-    assert.equal(suggestedThreshold(6.04, 0.2, 200), 5.4);
-    assert.equal(suggestedThreshold(0.2, 0.2, 200), 0.2);
-    assert.equal(suggestedThreshold(1000, 0.2, 200), 200);
+  it("suggests a threshold a little under it, in whole contractions per minute", () => {
+    assert.equal(suggestedThreshold(0, 2, 200), undefined);
+    assert.equal(suggestedThreshold(1, 2, 200), undefined);
+    assert.equal(suggestedThreshold(23.4, 2, 200), 21);
+    assert.equal(suggestedThreshold(2, 2, 200), 2);
+    assert.equal(suggestedThreshold(1000, 2, 200), 200);
   });
 });
 
 describe("slowing down near the edge", () => {
   const minOf = (xs: (number | null)[]) => Math.min(...xs.filter((x): x is number => x !== null));
 
-  it("eases the video from 1 toward the slowest rate as arousal approaches the threshold", () => {
-    const r = rig({ threshold: 10, nudgeShare: 0.5, slowest: 0.5 });
+  it("eases the video from 1 toward the slowest rate as the density approaches the threshold", () => {
+    const r = rig({ nudgeShare: 0.5, slowest: 0.5 });
     r.calm(500);
     assert.equal(r.c.status().rate, 1, "calm: full speed");
-    r.squeeze(4); // arousal 4: under the approach level (5)
+    r.squeeze(); // 10: the approach level, not past it
     assert.equal(r.c.status().rate, 1);
-    r.squeeze(4); // arousal about 6.4..8: well into the approach
+    r.calm(200);
+    r.squeeze(); // about 19: well into the approach
     r.calm(300);
     const rate = r.c.status().rate;
     assert.ok(rate < 1 && rate > 0.5, String(rate));
@@ -351,14 +383,14 @@ describe("slowing down near the edge", () => {
   });
 
   it("holds the slowest rate through the cooldown and ramps it back with the output", () => {
-    const r = rig({ threshold: 4, slowest: 0.5, cooldownMs: 3000, rampMs: 10_000 });
+    const r = rig({ slowest: 0.5, cooldownMs: 3000, rampMs: 10_000 });
     r.calm(500);
-    r.squeeze(6);
+    r.burst(3);
     assert.equal(r.edges.length, 1);
     r.calm(1000);
     assert.equal(r.c.status().phase, "cooldown");
     assert.equal(r.c.status().rate, 0.5);
-    r.calm(3000);
+    r.calm(4000);
     assert.equal(r.c.status().phase, "resuming");
     const early = r.c.status().rate;
     assert.ok(early >= 0.5 && early < 0.7, String(early));
@@ -371,45 +403,46 @@ describe("slowing down near the edge", () => {
   });
 
   it("changes the rate at most 1 per second, in steps of 0.05", () => {
-    const r = rig({ threshold: 4, slowest: 0.1, cooldownMs: 1000, rampMs: 0 });
+    const r = rig({ slowest: 0.1, cooldownMs: 1000, rampMs: 0 });
     r.calm(500);
-    r.squeeze(6);
+    r.burst(3);
     const seen = r.rates.filter((x): x is number => x !== null);
     for (let i = 1; i < seen.length; i++) assert.ok(Math.abs(seen[i]! - seen[i - 1]!) <= 0.1 + 1e-9, `${seen[i - 1]} -> ${seen[i]}`);
     for (const x of seen) assert.equal(Math.round(x * 20) / 20, x);
   });
 
   it("pauses at the edge with slowest 0, slowing to PAUSE_APPROACH_RATE before", () => {
-    const r = rig({ threshold: 10, nudgeShare: 0.5, slowest: 0, cooldownMs: 2000, rampMs: 4000 });
+    const r = rig({ nudgeShare: 0.5, slowest: 0, cooldownMs: 2000, rampMs: 4000 });
     r.calm(500);
-    r.squeeze(4);
-    r.squeeze(4);
+    r.squeeze();
+    r.calm(200);
+    r.squeeze();
     r.calm(300);
     assert.ok(r.c.status().rate > PAUSE_APPROACH_RATE && r.c.status().rate < 1);
-    r.squeeze(12);
+    r.burst(2);
     assert.equal(r.edges.length, 1);
     r.calm(200);
     assert.equal(r.c.status().rate, 0, "paused");
     r.setPlaying(false); // the video is paused now
-    r.calm(4000);
+    r.calm(6500);
     assert.equal(r.c.status().phase, "resuming");
     assert.ok(r.c.status().rate >= PAUSE_APPROACH_RATE, "resumes slow, not paused");
   });
 
   it("leaves the speed alone with slowest 1, without a sensor and while off", () => {
-    const none = rig({ threshold: 4, slowest: 1 });
+    const none = rig({ slowest: 1 });
     none.calm(500);
-    none.squeeze(6);
+    none.burst(3);
     assert.equal(none.edges.length, 1);
     assert.ok(none.rates.every((x) => x === 1 || x === null));
-    const lost = rig({ threshold: 4, slowest: 0.5 });
+    const lost = rig({ slowest: 0.5 });
     lost.calm(500);
     lost.clock.advance(5000);
     assert.equal(lost.c.status().phase, "no-sensor");
     assert.equal(lost.c.status().rate, 1);
     const off = rig({ active: false, slowest: 0.5 });
     off.calm(500);
-    off.squeeze(6);
+    off.burst(3);
     assert.ok(off.rates.every((x) => x === null), "never touches the speed");
   });
 
@@ -429,7 +462,7 @@ describe("slowing down near the edge", () => {
   });
 
   it("is in the status line", () => {
-    assert.equal(edgingNote({ armed: true, phase: "running", arousal: 3, threshold: 4, gain: 0.25, edges: 0, peak: 3, rate: 0.6 })!.text, "Edging: arousal 75 % of the edge, video at 60 %.");
-    assert.equal(edgingNote({ armed: true, phase: "cooldown", arousal: 5, threshold: 4, gain: 0, edges: 1, peak: 5, rate: 0 })!.text, "Edging: at the edge, holding, video paused (1 edge).");
+    assert.equal(edgingNote({ armed: true, phase: "running", density: 15, threshold: 20, gain: 0.5, edges: 0, peak: 15, contractions: 4, rate: 0.6 })!.text, "Edging: 15 of 20 contractions per minute, video at 60 %.");
+    assert.equal(edgingNote({ armed: true, phase: "cooldown", density: 25, threshold: 20, gain: 0, edges: 1, peak: 25, contractions: 6, rate: 0 })!.text, "Edging: at the edge, holding, video paused (1 edge).");
   });
 });

@@ -1,24 +1,29 @@
 // What the pages say about edging, as plain data. Pure, tested.
 import type { EdgingStatus } from "./controller.ts";
 
-/** a threshold is suggested at this share of the highest arousal seen: a little before the point reached */
+/** a threshold is suggested at this share of the highest density seen: a little before the point reached */
 export const SUGGEST_SHARE = 0.9;
 
 /**
  * The threshold to take from a session played up to the edge with edging
- * off: a little under the highest arousal seen, in 0.1 steps within
- * [min, max]. undefined while nothing worth a threshold was seen.
+ * off: a little under the highest density seen, in whole contractions per
+ * minute within [min, max]. undefined while nothing worth a threshold was seen.
  */
 export function suggestedThreshold(peak: number, min: number, max: number): number | undefined {
   if (!Number.isFinite(peak) || peak < min) return undefined;
-  const v = Math.round(peak * SUGGEST_SHARE * 10) / 10;
+  const v = Math.round(peak * SUGGEST_SHARE);
   return Math.max(min, Math.min(max, v));
 }
 
-/** arousal as a share of the threshold, 0..1 (for a meter) */
-export function arousalShare(s: EdgingStatus): number {
-  if (!(s.threshold > 0) || !Number.isFinite(s.arousal)) return 0;
-  return Math.max(0, Math.min(1, s.arousal / s.threshold));
+/** the density as a share of the threshold, 0..1 (for a meter) */
+export function densityShare(s: EdgingStatus): number {
+  if (!(s.threshold > 0) || !Number.isFinite(s.density)) return 0;
+  return Math.max(0, Math.min(1, s.density / s.threshold));
+}
+
+/** "14 per minute" */
+export function densityText(v: number): string {
+  return `${Math.round(v)} per minute`;
 }
 
 const percent = (v: number) => `${Math.round(v * 100)} %`;
@@ -43,7 +48,7 @@ export function edgingNote(s: EdgingStatus | undefined): EdgingNote | undefined 
     case "resuming":
       return { text: `Edging: coming back, output at ${percent(s.gain)}${speed(s)}${count}.`, attention: false };
     default:
-      return { text: `Edging: arousal ${percent(arousalShare(s))} of the edge${speed(s)}${count}.`, attention: false };
+      return { text: `Edging: ${Math.round(s.density)} of ${s.threshold} contractions per minute${speed(s)}${count}.`, attention: false };
   }
 }
 

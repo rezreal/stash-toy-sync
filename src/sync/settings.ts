@@ -31,9 +31,11 @@ export interface Settings {
   estimSpeedMaxHz: number;
   /** the tag that makes a scene an edging scene (name or alias, case ignored); empty = none */
   edgingTag: string;
-  /** the arousal score that counts as the edge: a number without a unit (src/edging/arousal.ts), found per person and fit */
-  edgingThreshold: number;
-  /** arousal, in % of the threshold, at which the approach to an edge gets a nudge: 100 = at the edge itself, 0 = no nudge */
+  /** the contraction density that counts as the edge, contractions per minute (src/edging/contractions.ts) */
+  edgingDensity: number;
+  /** seconds the density looks back: a contraction weighs e⁻¹ after this long */
+  edgingWindowSec: number;
+  /** the density, in % of the threshold, at which the approach to an edge gets a nudge: 100 = at the edge itself, 0 = no nudge */
   edgingNudgePercent: number;
   /** the slowest playback rate at the edge: 1 = no slowdown, 0 = pause at the edge, else 0.1..1 (a scene's mapping can override it) */
   edgingSlowest: number;
@@ -61,7 +63,8 @@ export const DEFAULT_SETTINGS: Settings = {
   edgingTag: "edging",
   edgingNudgePercent: 80,
   edgingSlowest: 0.5,
-  edgingThreshold: 4,
+  edgingDensity: 20,
+  edgingWindowSec: 15,
   edgingCooldownSec: 3,
   edgingRampSec: 30,
 };
@@ -90,9 +93,12 @@ export function slowestValue(raw: unknown): number | undefined {
   return Math.max(EDGING_SLOWEST_MIN, Math.round(v * 20) / 20);
 }
 
-/** the edging threshold is kept in this range (arousal score, no unit) */
-export const EDGING_THRESHOLD_MIN = 0.2;
-export const EDGING_THRESHOLD_MAX = 200;
+/** the edging threshold is kept in this range (contractions per minute) */
+export const EDGING_DENSITY_MIN = 2;
+export const EDGING_DENSITY_MAX = 200;
+/** the density window is kept in this range (s) */
+export const EDGING_WINDOW_MIN_SEC = 3;
+export const EDGING_WINDOW_MAX_SEC = 60;
 /** edging cooldown and ramp are at most this long (s) */
 export const EDGING_MAX_SEC = 600;
 
@@ -169,7 +175,8 @@ export function parseSettings(raw: Record<string, unknown> | null | undefined): 
     edgingTag: typeof r.edgingTag === "string" ? r.edgingTag.trim() : DEFAULT_SETTINGS.edgingTag,
     edgingNudgePercent: clamp(num(r.edgingNudgePercent) ?? DEFAULT_SETTINGS.edgingNudgePercent, 0, 100),
     edgingSlowest: slowestValue(r.edgingSlowest) ?? DEFAULT_SETTINGS.edgingSlowest,
-    edgingThreshold: clamp(num(r.edgingThreshold) ?? DEFAULT_SETTINGS.edgingThreshold, EDGING_THRESHOLD_MIN, EDGING_THRESHOLD_MAX),
+    edgingDensity: clamp(num(r.edgingDensity) ?? DEFAULT_SETTINGS.edgingDensity, EDGING_DENSITY_MIN, EDGING_DENSITY_MAX),
+    edgingWindowSec: clamp(num(r.edgingWindowSec) ?? DEFAULT_SETTINGS.edgingWindowSec, EDGING_WINDOW_MIN_SEC, EDGING_WINDOW_MAX_SEC),
     edgingCooldownSec: clamp(num(r.edgingCooldownSec) ?? DEFAULT_SETTINGS.edgingCooldownSec, 0, EDGING_MAX_SEC),
     edgingRampSec: clamp(num(r.edgingRampSec) ?? DEFAULT_SETTINGS.edgingRampSec, 0, EDGING_MAX_SEC),
   };

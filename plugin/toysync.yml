@@ -134,21 +134,27 @@ settings:
       nothing outputs at all. Other plugins (e.g. Skilltree) can allow
       release for a while within an edging scene.
     type: STRING
-  edgingThreshold:
-    displayName: Edging threshold (arousal)
+  edgingDensity:
+    displayName: Edging threshold (contractions per minute)
     description: >-
-      How much arousal counts as the edge. Arousal adds up the height of each
-      contraction the sensor sees and fades within seconds; it is a score
-      without a unit, not a pressure. Default
-      4. Lower stops earlier; raise it if it stops without reason. The Toy
-      Sync page (/toysync, Edging) shows the highest arousal of a session
-      and can set this value from it.
+      How densely contractions have to come to count as the edge, in
+      contractions per minute. Each rise and fall the sensor sees counts
+      once, however hard. Default 20. Lower stops earlier; raise it if it
+      stops without reason. The Toy Sync page (/toysync, Edging) shows the
+      highest density of a session and can set this value from it.
+    type: NUMBER
+  edgingWindowSec:
+    displayName: Edging window (seconds)
+    description: >-
+      How far back the contraction density looks: a contraction counts less
+      the older it is, about a third after this long. Default 15, 3 to 60.
+      Shorter reacts faster but jumps more.
     type: NUMBER
   edgingNudgePercent:
     displayName: Edging nudge at (% of the edge)
     description: >-
-      While release is denied, devices that have a nudge give one when
-      arousal climbs to this share of the edging threshold, as a warning
+      While release is denied, devices that have a nudge give one when the
+      contraction density climbs to this share of the edging threshold, as a warning
       before the hold. Default 80. 100 = only when the edge itself is taken;
       0 = no nudge. The nudge limits above apply.
     type: NUMBER
@@ -166,8 +172,8 @@ settings:
     displayName: Edging cooldown (seconds)
     description: >-
       How long everything stays off after an edge, plus up to 1 second at
-      random. Default 3. It starts over for as long as arousal stays above
-      the threshold.
+      random. Default 3. It starts over for as long as the contraction
+      density stays above the threshold.
     type: NUMBER
   edgingRampSec:
     displayName: Edging ramp (seconds)

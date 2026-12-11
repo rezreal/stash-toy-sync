@@ -94,7 +94,7 @@ export function settingsRows(s: Settings): [string, string][] {
     ["E-stim frequency range", `${s.estimSpeedMinHz}–${s.estimSpeedMaxHz} Hz`],
     [
       "Edging",
-      `${s.edgingTag ? `in scenes tagged “${s.edgingTag}”` : "only in scenes that switch it on"}: edge at arousal ${s.edgingThreshold}, ${edgingNudgeText(s.edgingNudgePercent)}, ${slowestText(s.edgingSlowest)}, ${s.edgingCooldownSec} s cooldown, ${s.edgingRampSec} s back up`,
+      `${s.edgingTag ? `in scenes tagged “${s.edgingTag}”` : "only in scenes that switch it on"}: edge at ${s.edgingDensity} contractions per minute (over ${s.edgingWindowSec} s), ${edgingNudgeText(s.edgingNudgePercent)}, ${slowestText(s.edgingSlowest)}, ${s.edgingCooldownSec} s cooldown, ${s.edgingRampSec} s back up`,
     ],
     ["Lovense strength", `${s.strength} %`],
     ["Lovense minimum level", String(s.minLevel)],
