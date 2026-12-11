@@ -9,15 +9,15 @@
 import { instanceClaims } from "../devices/claims.ts";
 import { instanceStorageKey } from "../devices/instances.ts";
 import type { DriverContext } from "../devices/registry.ts";
-import type { DeviceStatus, DriveFrame, ToyDevice } from "../devices/types.ts";
+import type { DeviceKind, DeviceStatus, DriveFrame, ToyDevice } from "../devices/types.ts";
 import { MAX_LEVEL } from "../lovense/protocol.ts";
 import { INTENSITY_EPSILON, TEST_LEVEL, TEST_MS } from "../lovense/toy.ts";
 import { driveDefaultMapping, VIBRATOR_TARGETS } from "../mapping/targets.ts";
 import { createBleVibeDevice, deviceKey, type BleVibeDevice, type BleVibeDeviceOptions, type BleVibeStatus } from "./device.ts";
-import type { BleVibeKind, BleVibeProtocol } from "./protocols.ts";
+import type { BleVibeProtocol } from "./protocols.ts";
 
 /** the generic status for a device status */
-export function toDeviceStatus(p: BleVibeProtocol<any>, s: BleVibeStatus): DeviceStatus {
+export function toDeviceStatus(p: { label: string }, s: BleVibeStatus): DeviceStatus {
   const out: DeviceStatus = { connection: s.connection };
   if (s.device) out.device = s.device;
   else if (s.connection === "connected") out.device = `${p.label} toy`;
@@ -46,7 +46,7 @@ export function vibeFraction(intensity: number, p: { strength: number; minLevel:
 }
 
 export interface BleVibeToy extends ToyDevice {
-  readonly kind: BleVibeKind;
+  readonly kind: DeviceKind;
   /** the level last asked of the toy, 0..1 */
   level(): number;
 }
@@ -58,7 +58,6 @@ export interface BleVibeToyOptions {
 
 export function createBleVibeToy(p: BleVibeProtocol<any>, ctx: DriverContext, opts: BleVibeToyOptions = {}): BleVibeToy {
   const inst = ctx.instance;
-  const first = !inst || inst.ordinal <= 1;
   const dev =
     opts.device ??
     createBleVibeDevice({
@@ -67,9 +66,19 @@ export function createBleVibeToy(p: BleVibeProtocol<any>, ctx: DriverContext, op
       now: ctx.now,
       storageKey: instanceStorageKey(deviceKey(p), inst),
       claims: instanceClaims(ctx.claims, inst?.id ?? p.kind),
-      nameFallback: first,
+      nameFallback: !inst || inst.ordinal <= 1,
       ...opts.deviceOptions,
     });
+  return createVibeToy(p, ctx, dev);
+}
+
+/**
+ * A vibrator ToyDevice on any level backend (a Bluetooth family here, an
+ * Intiface device in src/intiface): the level rule, Test, Stop.
+ */
+export function createVibeToy(p: { kind: DeviceKind; label: string }, ctx: DriverContext, dev: BleVibeDevice): BleVibeToy {
+  const inst = ctx.instance;
+  const first = !inst || inst.ordinal <= 1;
   let frame: DriveFrame | null = null;
   let testUntil = -Infinity;
   let testTimer: unknown;

@@ -15,6 +15,7 @@ describe("parseSettings", () => {
       invert: false,
       snapPulse: true,
       namePrefix: "",
+      intifaceUrl: "ws://127.0.0.1:12345",
       axisMap: "",
       nudgeCooldownSec: 4,
       nudgesPerMinute: 6,

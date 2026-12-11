@@ -1,7 +1,8 @@
 name: Toy Sync
 description: >-
   Drives Lovense vibrators, DG-LAB Coyote 2.0/3.0 e-stim (Web Bluetooth),
-  TCode strokers - OSR2, SR6, SSR1 (Web Serial) - and the Hismith PiuPiu from
+  TCode strokers - OSR2, SR6, SSR1 (Web Serial) - the Hismith PiuPiu, more
+  Bluetooth vibrators and strokers, and any toy Intiface Central connects, from
   the scene's funscript while it plays in stash's own scene player. Reads the
   DG-Lab Civet edging sensor and can hold the output back at the edge in
   scenes tagged "edging" (other plugins can allow release for a while). Devices and
@@ -75,6 +76,14 @@ settings:
       pulse (scaled by Strength); at most 3 per second. Off: snaps are
       ignored.
     type: BOOLEAN
+  intifaceUrl:
+    displayName: Intiface Central server address
+    description: >-
+      Where the Intiface vibrator and stroker devices find Intiface Central
+      (or another Buttplug server). Default ws://127.0.0.1:12345, Intiface on
+      this computer. On an https stash page a server on another computer
+      needs wss://.
+    type: STRING
   namePrefix:
     displayName: Extra Lovense Bluetooth name filter
     description: >-

@@ -11,13 +11,14 @@
 //   the next point.
 // - Strength and Minimum level are vibrator settings and don't apply; the
 //   mapping's range and invert set the stroke.
-import { createBleLink, deviceKey, type BleLinkOptions } from "../ble/link.ts";
+import { createBleLink, deviceKey, type BleLinkOptions, type LinkStatus } from "../ble/link.ts";
 import type { Variant } from "../ble/protocol.ts";
 import { instanceClaims } from "../devices/claims.ts";
 import { instanceStorageKey } from "../devices/instances.ts";
 import type { DriverContext } from "../devices/registry.ts";
 import type {
   ChannelMapping,
+  DeviceKind,
   DeviceProgram,
   DeviceStatus,
   MappingTarget,
@@ -29,7 +30,7 @@ import { findChannel, STROKE_CHANNEL } from "../mapping/channels.ts";
 import { applyChannelMap, clamp, num } from "../tcode/core.ts";
 import { createListeners } from "../util/timers.ts";
 import { IDLE, nextMove, type PlannerState, type Point } from "./planner.ts";
-import type { BleStrokerKind, BleStrokerProtocol } from "./protocols.ts";
+import type { BleStrokerProtocol } from "./protocols.ts";
 
 export const POSITION_TARGET = "position";
 export const STROKER_TARGETS: readonly MappingTarget[] = Object.freeze([{ id: POSITION_TARGET, label: "Position", group: "Linear" }]);
@@ -39,7 +40,7 @@ export const TICK_MS = 20;
 export const TEST_STROKE_MS = 700;
 
 export interface BleStrokerDevice extends SelfTimedDevice {
-  readonly kind: BleStrokerKind;
+  readonly kind: DeviceKind;
   /** the mapped script as points (positions 0..1), empty without a program or mapping */
   points(): readonly Point[];
   /** where the toy is heading now, 0..1 (estimated between moves) */
@@ -62,18 +63,67 @@ export function mappedPoints(program: DeviceProgram | null): Point[] {
   return [];
 }
 
+/**
+ * What a stroker device drives: a Bluetooth link with a protocol
+ * (createBleStroker) or another transport (src/intiface). Same connection
+ * contract as the link: connect() never rejects, onUp after a fresh link.
+ */
+export interface StrokerBackend {
+  connect(): Promise<void>;
+  resume(): Promise<void>;
+  disconnect(): Promise<void>;
+  ready(): boolean;
+  /**
+   * sends one move to `to` (0..1) within `ms`; `distFrom` is where the toy
+   * is taken to start (for toys that take a speed). Resolves once written;
+   * undefined when there was nothing to send.
+   */
+  move(to: number, ms: number, distFrom: number): Promise<void> | undefined;
+  /** the fewest ms between two moves */
+  readonly minIntervalMs: number;
+  status(): LinkStatus;
+  onStatus(cb: (s: LinkStatus) => void): () => void;
+  onUp(cb: () => void): () => void;
+  deviceId(): string | undefined;
+  forget(): void;
+  release(): void;
+}
+
 export function createBleStroker(p: BleStrokerProtocol<any>, ctx: DriverContext, opts: BleStrokerOptions = {}): BleStrokerDevice {
+  const inst = ctx.instance;
+  const link = createBleLink<Variant>({
+    protocol: p,
+    timers: ctx.timers,
+    storageKey: instanceStorageKey(deviceKey(p), inst),
+    claims: instanceClaims(ctx.claims, inst?.id ?? p.kind),
+    nameFallback: !inst || inst.ordinal <= 1,
+    ...opts.linkOptions,
+  });
+  return createStroker(p, ctx, {
+    connect: () => link.connect(),
+    resume: () => link.resume(),
+    disconnect: () => link.disconnect(),
+    ready: () => link.ready(),
+    move(to, ms, distFrom) {
+      const writes = p.move(to, ms, distFrom, link.variant());
+      return writes.length ? link.enqueue(writes) : undefined;
+    },
+    minIntervalMs: p.minIntervalMs,
+    status: () => link.status(),
+    onStatus: (cb) => link.onStatus(cb),
+    onUp: (cb) => link.onUp(cb),
+    deviceId: () => link.deviceId(),
+    forget: () => link.forget(),
+    release: () => link.release(),
+  });
+}
+
+/** a self-timed stroker on any backend; info names the kind and the fallback display name */
+export function createStroker(info: { kind: DeviceKind; label: string }, ctx: DriverContext, link: StrokerBackend): BleStrokerDevice {
+  const p = info;
   const inst = ctx.instance;
   const first = !inst || inst.ordinal <= 1;
   const timers = ctx.timers;
-  const link = createBleLink<Variant>({
-    protocol: p,
-    timers,
-    storageKey: instanceStorageKey(deviceKey(p), inst),
-    claims: instanceClaims(ctx.claims, inst?.id ?? p.kind),
-    nameFallback: first,
-    ...opts.linkOptions,
-  });
   const statuses = createListeners<DeviceStatus>();
   let lastEmitted = "";
 
@@ -120,12 +170,11 @@ export function createBleStroker(p: BleStrokerProtocol<any>, ctx: DriverContext,
   function send(to: number, ms: number, distFrom?: number): boolean {
     if (!link.ready() || busy) return false;
     const from = position();
-    const writes = p.move(to, ms, distFrom ?? from, link.variant());
+    const sent = link.move(to, ms, distFrom ?? from);
     move = { start: ctx.now(), from, to, ms: Math.max(1, ms) };
-    if (writes.length) {
+    if (sent) {
       busy = true;
-      link
-        .enqueue(writes)
+      sent
         .catch(() => undefined)
         .finally(() => {
           busy = false;
@@ -140,7 +189,7 @@ export function createBleStroker(p: BleStrokerProtocol<any>, ctx: DriverContext,
     plan = IDLE;
     if (ctx.now() - move.start >= move.ms) return; // not moving
     // to where it is now; the distance counts from where it was heading, so the command isn't empty
-    send(position(), p.minIntervalMs, move.to);
+    send(position(), link.minIntervalMs, move.to);
   }
 
   function shouldTick(): boolean {
@@ -157,7 +206,7 @@ export function createBleStroker(p: BleStrokerProtocol<any>, ctx: DriverContext,
     if (t === undefined) return;
     const r = prog.clock.rate?.();
     const now = ctx.now();
-    const mv = nextMove(points, t, now, typeof r === "number" ? r : 1, plan, p.minIntervalMs);
+    const mv = nextMove(points, t, now, typeof r === "number" ? r : 1, plan, link.minIntervalMs);
     if (mv && send(mv.to, mv.ms)) plan = { headingAt: mv.at, sentAt: now };
   }
 

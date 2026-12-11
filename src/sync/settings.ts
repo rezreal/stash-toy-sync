@@ -17,6 +17,8 @@ export interface Settings {
   snapPulse: boolean;
   /** extra Bluetooth name filter for the Lovense picker; "" = none */
   namePrefix: string;
+  /** the Intiface Central (Buttplug) server address */
+  intifaceUrl: string;
   /** axis id -> target mapping for multi-axis scripts (see sync/axes.ts); "" = auto-detect */
   axisMap: string;
   /** seconds between two nudges, at least NUDGE_COOLDOWN_MIN_SEC */
@@ -50,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
   invert: false,
   snapPulse: true,
   namePrefix: "",
+  intifaceUrl: "ws://127.0.0.1:12345",
   axisMap: "",
   nudgeCooldownSec: 4,
   nudgesPerMinute: 6,
@@ -95,6 +98,15 @@ export const EDGING_MAX_SEC = 600;
 
 /** latency beyond this is surely a typo (seconds instead of ms) */
 export const MAX_LATENCY_MS = 5000;
+
+/** a ws:// or wss:// address; a bare host[:port] gets ws://, anything else the default */
+function intifaceUrl(v: unknown): string {
+  const t = str(v);
+  if (!t) return DEFAULT_SETTINGS.intifaceUrl;
+  if (/^wss?:\/\/\S+$/i.test(t)) return t;
+  if (/^[\w.\-\[\]:]+$/.test(t)) return `ws://${t}`;
+  return DEFAULT_SETTINGS.intifaceUrl;
+}
 
 function str(v: unknown): string {
   return typeof v === "string" ? v.trim() : typeof v === "number" && Number.isFinite(v) ? String(v) : "";
@@ -148,6 +160,7 @@ export function parseSettings(raw: Record<string, unknown> | null | undefined): 
     invert: bool(r.invert, DEFAULT_SETTINGS.invert),
     snapPulse: bool(r.snapPulse, DEFAULT_SETTINGS.snapPulse),
     namePrefix: str(r.namePrefix),
+    intifaceUrl: intifaceUrl(r.intifaceUrl),
     axisMap: str(r.axisMap),
     nudgeCooldownSec,
     nudgesPerMinute,

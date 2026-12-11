@@ -15,6 +15,10 @@ Devices:
   Lovense toy (Vibration target, Strength and Minimum level apply), on each
   model's own scale; toys with several motors drive the first. See *Other
   Bluetooth vibrators*.
+- Anything **Intiface Central** connects (Satisfyer, Lelo, JoyHub, OSSM,
+  Lovense extras and hundreds more): as an *Intiface vibrator* or an
+  *Intiface stroker* device, through Intiface's local server. See *Intiface
+  Central*.
 - Bluetooth **strokers**: **Kiiroo** (Keon, Onyx+, Onyx 2, Titan, Launch),
   **The Handy** (over Bluetooth, firmware 3+), **Vorze Piston** and
   **ServeU**. Like TCode they follow the script themselves: the channel mapped
@@ -609,7 +613,8 @@ window.addEventListener("toysync:status", (e) => {
   // { devices: [{ instanceId: "coyote-v3" | "coyote-v3:2" | …, name: "Left",
   //               kind: "lovense" | "coyote-v2" | "coyote-v3" | "tcode" | "piupiu" | "civet"
   //                     | "wevibe" | "magicmotion" | "kiiroo" | "svakom" | "lovehoney" | "vibratissimo"
-  //                     | "zalo" | "hismith" | "kiiroo-stroker" | "handy" | "vorze-piston" | "serveu", id,
+  //                     | "zalo" | "hismith" | "kiiroo-stroker" | "handy" | "vorze-piston" | "serveu"
+  //                     | "intiface" | "intiface-stroker", id,
   //               status: { connection: "disconnected" | "connecting" | "connected" | "error",
   //                         device?, battery?, message?, output?: { a, b? }, needsCalibration?,
   //                         sensor?: { pressure: number | null } } }],
@@ -842,9 +847,38 @@ apply. Pause, the end of the video and Stop hold the toy where it is. The latenc
 setting shifts the script as for every device; Bluetooth adds a little delay of
 its own, so a stroker may need a few tens of ms more.
 
-Not covered: the Handy's Wi-Fi API (Handy Feeling servers), the OSSM,
-NimbleStroker and Fredorch machines (their own, more involved protocols), and
-the first Onyx.
+Not covered directly: the Handy's Wi-Fi API (Handy Feeling servers), the
+OSSM, NimbleStroker and Fredorch machines (their own, more involved
+protocols), and the first Onyx. Intiface Central covers several of them.
+
+## Intiface Central
+
+[Intiface Central](https://intiface.com/central) is a free desktop app that
+connects to toys itself (Bluetooth, USB, serial) and offers them on a local
+WebSocket server speaking the Buttplug protocol. Toy Sync talks to it as a
+Buttplug client (`src/intiface/`), so every toy Intiface supports works,
+including the ones above that have no driver of their own.
+
+1. Install Intiface Central, press **Start Server**, and turn on (or connect)
+   the toy there.
+2. On the /toysync page add an **Intiface vibrator** or **Intiface stroker**
+   device and press Connect.
+
+- The vibrator follows the same level rule as the other vibrators (Strength,
+  Minimum level) and sends it to every *Vibrate* and *Oscillate* actuator of
+  the toy (pumps and constrictors are left alone), on the toy's own steps,
+  only when it changes, at most every 100 ms.
+- The stroker is self-timed like the Bluetooth strokers and sends each script
+  point as a `LinearCmd` (position and time), at least 100 ms apart.
+- Each device takes one toy: the one it used last time (remembered by name),
+  else the first free one that can vibrate or stroke. Add one device per toy;
+  they share one connection. While Intiface is scanning, a toy turned on later
+  is picked up by a device waiting for one.
+- Server address: the *Intiface Central server address* setting, default
+  `ws://127.0.0.1:12345` (Intiface on the same computer). An https stash page
+  can only reach a server on another computer over `wss://`. The connection
+  comes back on its own after Intiface restarts.
+- Battery is read every minute from toys that report it.
 
 ## Lovense protocol notes
 

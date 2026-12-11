@@ -71,6 +71,8 @@ export const DEFAULT_DRIVER_INFO: Record<DeviceKind, DriverInfo> = {
   ...(Object.fromEntries(
     [...BLE_VIBE_PROTOCOLS, ...BLE_STROKER_PROTOCOLS].map((p) => [p.kind, { label: p.label, description: p.description }]),
   ) as Record<(typeof BLE_VIBE_PROTOCOLS)[number]["kind"] | (typeof BLE_STROKER_PROTOCOLS)[number]["kind"], DriverInfo>),
+  intiface: { label: "Intiface vibrator", description: "Any vibrator Intiface Central supports, through its local server" },
+  "intiface-stroker": { label: "Intiface stroker", description: "Any stroker Intiface Central supports, through its local server" },
 };
 
 export function createDriverRegistry(): DriverRegistry {

@@ -10,6 +10,7 @@ import "./piupiu/register.ts";
 import "./civet/register.ts";
 import "./blevibe/register.ts";
 import "./blestroker/register.ts";
+import "./intiface/register.ts";
 import { installHook } from "./hook.ts";
 import { registerNavMenu } from "./nav/patch.tsx";
 import { registerSceneTab } from "./scene/patch.tsx";
