@@ -579,9 +579,9 @@ out-of-range numbers are clamped (frequencies to 1–1000 Hz).
 
 ## VR playback through stash-webxr
 
-With the [WebXR](https://github.com/rezreal/stash-webxr) plugin installed,
-scenes played **inside VR** drive the devices too, and a Toy Sync panel
-shows in the headset. Without WebXR (or with a version whose
+With the [WebXR](https://github.com/rezreal/stash-webxr) plugin (0.7.0 or
+later) installed, scenes played **inside VR** drive the devices too, and a
+Toy Sync panel shows in the headset. Without WebXR (or with a version whose
 `window.stashXR` has no `onPlayback` / `hud`) none of this exists and Toy
 Sync works exactly as without it.
 
