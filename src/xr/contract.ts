@@ -18,12 +18,24 @@ export interface XRHudHandle {
   remove(): void;
 }
 
+/** the session's console colors ("#rrggbb"), stash-webxr 0.8.0+; text colors read on surface */
+export interface XRPalette {
+  dark?: boolean;
+  surface?: string;
+  edge?: string;
+  text?: string;
+  muted?: string;
+  accent?: string;
+  error?: string;
+}
+
 export interface StashXRLike {
   version?: number;
   onSession?(cb: (session: unknown | null) => void): () => void;
   playback?(): XRPlaybackInfo | null;
   onPlayback?(cb: (p: XRPlaybackInfo | null) => void): () => void;
   hud?(canvas: HTMLCanvasElement, opts?: { placement?: "below"; widthM?: number }): XRHudHandle;
+  palette?(): XRPalette | null;
 }
 
 export const STASHXR_READY_EVENT = "stashxr:ready";

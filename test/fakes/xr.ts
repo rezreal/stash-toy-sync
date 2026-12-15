@@ -1,7 +1,7 @@
 // Fakes for stash-webxr's side of window.stashXR and the elements it hands
 // over: a <video> outside the page, the contract (sessions, playback, HUDs)
 // and a window that holds it.
-import type { StashXRLike, XRHudHandle, XRPlaybackInfo } from "../../src/xr/contract.ts";
+import type { StashXRLike, XRHudHandle, XRPalette, XRPlaybackInfo } from "../../src/xr/contract.ts";
 import type { CanvasLike } from "../../src/xr/hudView.ts";
 
 /** an HTMLVideoElement as the in-VR player's: not in the DOM, its own media events */
@@ -81,6 +81,8 @@ export class FakeStashXR implements StashXRLike {
   session: unknown = null;
   current: XRPlaybackInfo | null = null;
   huds: FakeHud[] = [];
+  /** stash-webxr 0.8.0's palette(); left out unless a test sets it */
+  palette?: () => XRPalette | null;
   private sessions = new Set<(s: unknown) => void>();
   private playbacks = new Set<(p: XRPlaybackInfo | null) => void>();
 
@@ -151,6 +153,8 @@ export class FakeCanvasContext implements CanvasLike {
   textAlign = "left";
   textBaseline = "alphabetic";
   texts: string[] = [];
+  /** every fillStyle a rect or text was filled with */
+  fills: string[] = [];
   rects = 0;
   clears = 0;
   clearRect(): void {
@@ -158,12 +162,14 @@ export class FakeCanvasContext implements CanvasLike {
   }
   fillRect(): void {
     this.rects++;
+    this.fills.push(String(this.fillStyle));
   }
   strokeRect(): void {
     this.rects++;
   }
   fillText(text: string): void {
     this.texts.push(text);
+    this.fills.push(String(this.fillStyle));
   }
   measureText(text: string): { width: number } {
     const px = Number(/(\d+)px/.exec(this.font)?.[1] ?? 10);

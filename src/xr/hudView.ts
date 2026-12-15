@@ -14,6 +14,7 @@
 import type { DeviceEntry } from "../devices/manager.ts";
 import { sensorText } from "../devices/sensor.ts";
 import type { EdgingStatus } from "../edging/controller.ts";
+import type { XRPalette } from "./contract.ts";
 import { batteryLow, batteryWarnings, deviceMessages, gainNote, liveEntries, needingCalibration, pressureWarnings, scriptNote, type ScriptState } from "../player/view.ts";
 
 export const HUD_W = 1200;
@@ -192,8 +193,48 @@ export interface CanvasLike {
   measureText(text: string): { width: number };
 }
 
-const COLORS: Record<Tone, string> = { normal: "#f2f5f7", muted: "#a9b4bd", warn: "#ffc857", error: "#ff6b6b" };
-const METER: Record<Tone, string> = { normal: "#4cc9f0", muted: "#7d8a94", warn: "#ffb020", error: "#ff6b6b" };
+/** what the panel is painted with */
+export interface HudColors {
+  /** the card (painted at 0.9 opacity) */
+  card: string;
+  edge: string;
+  text: Record<Tone, string>;
+  meter: Record<Tone, string>;
+}
+
+/** Toy Sync's own: a dark card with a cyan rim */
+export const DEFAULT_HUD_COLORS: HudColors = {
+  card: "#0e141a",
+  edge: "#4cc9f0",
+  text: { normal: "#f2f5f7", muted: "#a9b4bd", warn: "#ffc857", error: "#ff6b6b" },
+  meter: { normal: "#4cc9f0", muted: "#7d8a94", warn: "#ffb020", error: "#ff6b6b" },
+};
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/**
+ * The panel in the colors of stash-webxr's console (its palette(), already
+ * readable on its surface), so it looks like part of it; Toy Sync's own
+ * colors when there is no palette or it is incomplete. Warnings keep their
+ * amber, darker on a light console; Stop stays red on every palette.
+ */
+export function hudColors(p: XRPalette | null | undefined): HudColors {
+  if (!p) return DEFAULT_HUD_COLORS;
+  const { surface, edge, text, muted, accent, error } = p;
+  if (![surface, edge, text, muted, accent, error].every((c) => typeof c === "string" && HEX.test(c))) return DEFAULT_HUD_COLORS;
+  const light = p.dark === false;
+  return {
+    card: surface!,
+    edge: edge!,
+    text: { normal: text!, muted: muted!, warn: light ? "#8a5a00" : "#ffc857", error: error! },
+    meter: { normal: accent!, muted: muted!, warn: light ? "#b07400" : "#ffb020", error: error! },
+  };
+}
+
+function rgba(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
 
 /** text cut with … to fit `max` px */
 export function fitText(ctx: Pick<CanvasLike, "measureText">, text: string, max: number): string {
@@ -209,13 +250,13 @@ export function fitText(ctx: Pick<CanvasLike, "measureText">, text: string, max:
 }
 
 /** paints the model onto a canvas of model.width x model.height */
-export function paintHud(ctx: CanvasLike, m: HudModel): void {
+export function paintHud(ctx: CanvasLike, m: HudModel, colors: HudColors = DEFAULT_HUD_COLORS): void {
   ctx.clearRect(0, 0, m.width, m.height);
   if (m.mode === "none") return;
-  // a dark, slightly transparent card
-  ctx.fillStyle = "rgba(14, 20, 26, 0.88)";
+  // a slightly transparent card
+  ctx.fillStyle = rgba(colors.card, 0.9);
   ctx.fillRect(0, 0, m.width, m.height);
-  ctx.strokeStyle = "rgba(76, 201, 240, 0.6)";
+  ctx.strokeStyle = rgba(colors.edge, 0.8);
   ctx.lineWidth = 3;
   ctx.strokeRect(1.5, 1.5, m.width - 3, m.height - 3);
   ctx.textBaseline = "middle";
@@ -223,18 +264,18 @@ export function paintHud(ctx: CanvasLike, m: HudModel): void {
     const r = w.rect;
     if (w.kind === "text") {
       ctx.font = `${w.size}px system-ui, sans-serif`;
-      ctx.fillStyle = COLORS[w.tone];
+      ctx.fillStyle = colors.text[w.tone];
       const align = w.align ?? "left";
       ctx.textAlign = align;
       const x = align === "center" ? r.x + r.w / 2 : align === "right" ? r.x + r.w : r.x;
       ctx.fillText(fitText(ctx, w.text, r.w), x, r.y + r.h / 2);
     } else if (w.kind === "meter") {
-      ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+      ctx.fillStyle = rgba(colors.text.normal, 0.14);
       ctx.fillRect(r.x, r.y, r.w, r.h);
-      ctx.fillStyle = METER[w.tone];
+      ctx.fillStyle = colors.meter[w.tone];
       ctx.fillRect(r.x, r.y, Math.round(r.w * clamp01(w.value)), r.h);
       if (w.mark !== undefined) {
-        ctx.fillStyle = COLORS.normal;
+        ctx.fillStyle = colors.text.normal;
         ctx.fillRect(r.x + Math.round(r.w * clamp01(w.mark)) - 2, r.y - 4, 4, r.h + 8);
       }
     } else {

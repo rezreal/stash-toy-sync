@@ -627,7 +627,10 @@ mode, beside the console to the right while a library scene plays):
 
 With nothing connected in a scene with a script it shows one line instead:
 connect the devices on the page before entering VR. Otherwise there is no
-panel. It updates at most five times a second and only uploads when it
+panel. With WebXR 0.8.0 or later it wears the console's colors (so your
+stash theme's, when WebXR's *Colors* setting is `theme`); warnings stay
+amber and **Stop** stays red on any palette. Older WebXR: Toy Sync's own
+dark panel with a cyan rim. It updates at most five times a second and only uploads when it
 changed.
 
 **Safety** is the same as on the scene page: output only while that
@@ -653,6 +656,9 @@ detects each one: `window.stashXR`, else the `stashxr:ready` event;
   when that changes, never resized; `update()` after each repaint, `remove()`
   when the session ends. A select is hit-tested against the same widget
   list the panel was painted from (`src/xr/hudView.ts`).
+- `palette()` (WebXR 0.8.0+), read once when the session starts: the
+  panel's card, rim, text, meter and error colors. Missing, throwing or
+  with a color that isn't `#rrggbb`: Toy Sync's own colors.
 - `video.playbackRate` and `pause()` / `play()` on the library element come
   from edging's slowdown only, as on the scene page.
 

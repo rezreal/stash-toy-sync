@@ -11,8 +11,10 @@ import {
   HUD_FULL_H,
   HUD_LINE_H,
   HUD_W,
+  DEFAULT_HUD_COLORS,
   HUD_WIDTH_M,
   MAX_ROWS,
+  hudColors,
   edgingLine,
   fitText,
   hudHit,
@@ -272,5 +274,71 @@ describe("the VR panel's registration", () => {
     }
     s.hud.session(null);
     assert.equal(s.t.pending, 0);
+  });
+});
+
+describe("the panel's colors", () => {
+  // stash-webxr's palette() for stash's dark default theme
+  const dark = { source: "theme", dark: true, surface: "#30404d", surfaceAlt: "#394b59", edge: "#3c7fa6", text: "#f5f8fa", muted: "#bfccd6", primary: "#137cbd", onPrimary: "#ffffff", accent: "#48aff0", error: "#ff7a7a" };
+
+  it("take the console's colors from stash-webxr's palette", () => {
+    const c = hudColors(dark);
+    assert.equal(c.card, "#30404d");
+    assert.equal(c.edge, "#3c7fa6");
+    assert.equal(c.text.normal, "#f5f8fa");
+    assert.equal(c.text.error, "#ff7a7a");
+    assert.equal(c.meter.normal, "#48aff0");
+    assert.equal(c.text.warn, DEFAULT_HUD_COLORS.text.warn);
+  });
+
+  it("keep Toy Sync's own without a palette, or with an incomplete or odd one", () => {
+    assert.equal(hudColors(null), DEFAULT_HUD_COLORS);
+    assert.equal(hudColors(undefined), DEFAULT_HUD_COLORS);
+    assert.equal(hudColors({ ...dark, accent: undefined }), DEFAULT_HUD_COLORS);
+    assert.equal(hudColors({ ...dark, text: "red" }), DEFAULT_HUD_COLORS);
+  });
+
+  it("darken the warning amber on a light console", () => {
+    const c = hudColors({ ...dark, dark: false, surface: "#f2f5f7", text: "#1b2630" });
+    assert.notEqual(c.text.warn, DEFAULT_HUD_COLORS.text.warn);
+  });
+
+  it("are what the panel is painted with; Stop stays red", () => {
+    const m = hudModel({ entries: [entry("lovense", { connection: "connected", battery: 50, output: { a: 0.5 } }, "Lush")], gain: 1 });
+    const ctx = new FakeCanvasContext();
+    paintHud(ctx, m, hudColors(dark));
+    assert.ok(ctx.fills.includes("rgba(48, 64, 77, 0.9)"), "the card");
+    assert.ok(ctx.fills.includes("#f5f8fa"), "text");
+    assert.ok(ctx.fills.includes("#48aff0"), "a meter");
+    assert.ok(ctx.fills.includes("#d62839"), "Stop");
+  });
+
+  it("are read from the session's contract when the panel is added", () => {
+    const xr = new FakeStashXR();
+    xr.palette = () => dark;
+    const contexts: FakeCanvasContext[] = [];
+    const hud = createVrHud({
+      state: () => ({ entries: [entry("lovense", { connection: "connected", output: { a: 0.1 } }, "Lush")], gain: 1, scene: { interactive: true, scriptState: "ready" } }),
+      stop() {},
+      makeCanvas: (w, h) => {
+        const ctx = new FakeCanvasContext();
+        contexts.push(ctx);
+        return { canvas: { width: w, height: h } as HTMLCanvasElement, ctx };
+      },
+      timers: new FakeClock(),
+    });
+    hud.session(xr);
+    assert.ok(contexts[0]!.fills.includes("rgba(48, 64, 77, 0.9)"));
+    hud.dispose();
+
+    const broken = new FakeStashXR();
+    broken.palette = () => {
+      throw new Error("boom");
+    };
+    const before = contexts.length;
+    hud.session(broken);
+    const ctx = contexts[before] ?? contexts[0]!;
+    assert.ok(ctx.fills.includes("rgba(14, 20, 26, 0.9)"), "Toy Sync's own card");
+    hud.dispose();
   });
 });

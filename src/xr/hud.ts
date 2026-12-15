@@ -9,10 +9,11 @@
 // Two canvases of fixed size, one per mode (full panel, one line): the HUD is
 // registered again when the mode changes, never resized (a resized canvas
 // would change an uploaded texture's size). Without hud() in the contract
-// there is no panel.
+// there is no panel. Its colors are stash-webxr's console's (palette(),
+// read once per session) where it has them, else Toy Sync's own.
 import type { IntervalTimers } from "../player/host.ts";
 import type { StashXRLike, XRHudHandle } from "./contract.ts";
-import { HUD_WIDTH_M, hudHit, hudModel, paintHud, type CanvasLike, type HudMode, type HudModel, type HudState } from "./hudView.ts";
+import { DEFAULT_HUD_COLORS, HUD_WIDTH_M, hudColors, hudHit, hudModel, paintHud, type CanvasLike, type HudColors, type HudMode, type HudModel, type HudState } from "./hudView.ts";
 
 export const REDRAW_MS = 200;
 
@@ -53,6 +54,8 @@ export function createVrHud(deps: VrHudDeps): VrHud {
   let mode: HudMode = "none";
   let painted = "";
   let model: HudModel | undefined;
+  /** the session's: stash-webxr's console colors where it gives them */
+  let colors: HudColors = DEFAULT_HUD_COLORS;
 
   const canvasFor = (m: HudModel): CanvasHandle | null => {
     if (!(m.mode in canvases)) canvases[m.mode] = deps.makeCanvas(m.width, m.height);
@@ -108,7 +111,7 @@ export function createVrHud(deps: VrHudDeps): VrHud {
     if (key === painted || !handle) return;
     const c = canvasFor(m);
     if (!c) return;
-    paintHud(c.ctx, m);
+    paintHud(c.ctx, m, colors);
     painted = key;
     try {
       handle.update();
@@ -125,7 +128,15 @@ export function createVrHud(deps: VrHudDeps): VrHud {
       interval = undefined;
     }
     api = next;
+    colors = DEFAULT_HUD_COLORS;
     if (!next || typeof next.hud !== "function") return;
+    if (typeof next.palette === "function") {
+      try {
+        colors = hudColors(next.palette());
+      } catch (err) {
+        console.warn("[toysync] reading the VR palette failed", err);
+      }
+    }
     redraw();
     interval = timers.setInterval(redraw, deps.redrawMs ?? REDRAW_MS);
   }
