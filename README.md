@@ -610,8 +610,9 @@ edging including the slowdown (WebXR's console shows the speed, e.g.
 - **Focus mode** (another plugin, e.g. Skilltree, showing the scene page's
   own player in VR) is the scene page's player: Toy Sync follows it there as
   always and ignores what WebXR reports for it.
-- **Hand-off** (WebXR's *Play* set to `handoff`) leaves VR and plays on the
-  scene page: the usual scene page binding.
+- **Hand-off** (WebXR 0.9 and older, *Play* set to `handoff`) leaves VR
+  and plays on the scene page: the usual scene page binding. WebXR 0.10
+  always plays inside VR.
 
 **The panel in the headset** (WebXR's `hud()`; under the video in focus
 mode, beside the console to the right while a library scene plays):
