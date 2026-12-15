@@ -1,7 +1,9 @@
 // The compact bar under stash's scene player. Stateless: everything comes
 // in as props (see ToySyncSlot.tsx). Lists the connected devices by
-// instance name (battery, meter; a sensor's reading), links to the devices page, a calibration
-// link when an e-stim device needs one, and Stop for everything.
+// instance name with the script tracks that drive them in this scene
+// (battery, meter; a sensor's reading), links to the devices page, a
+// calibration link when an e-stim device needs one, and Stop for everything.
+// Connecting is not done here: the navbar menu and the devices page do it.
 import type { DeviceEntry } from "../devices/manager.ts";
 import { sensorText } from "../devices/sensor.ts";
 import { calibrateStartHref, DEVICES_ROUTE } from "../pages/links.ts";
@@ -9,7 +11,19 @@ import type { EdgingStatus } from "../edging/controller.ts";
 import { edgingNote } from "../edging/view.ts";
 import { pluginApi } from "../ui/pluginApi.ts";
 import { OutputMeters } from "../ui/Meter.tsx";
-import { batteryLow, batteryWarnings, deviceMessages, pressureWarnings, gainNote, liveEntries, needingCalibration, scriptNote, type ScriptState } from "./view.ts";
+import {
+  batteryLow,
+  batteryWarnings,
+  deviceMessages,
+  gainNote,
+  liveEntries,
+  needingCalibration,
+  NO_DEVICE_TEXT,
+  pressureWarnings,
+  scriptNote,
+  tracksText,
+  type ScriptState,
+} from "./view.ts";
 
 export interface ToySyncBarProps {
   entries: DeviceEntry[];
@@ -18,8 +32,8 @@ export interface ToySyncBarProps {
   gain: number;
   /** what edging is doing; a line of its own while it is armed */
   edging?: EdgingStatus;
-  /** an instance id: the click is the user gesture its picker needs */
-  onConnect(instanceId: string): void;
+  /** the script tracks driving a device in this scene (instance id); undefined: no script yet, or a sensor */
+  tracks?(instanceId: string): readonly string[] | undefined;
   onStop(): void;
 }
 
@@ -45,6 +59,7 @@ export function ToySyncBar(props: ToySyncBarProps) {
             <span className="toysync-device" title={e.status.device ? `${nameOf(e)} · ${e.status.device}` : nameOf(e)}>
               {e.status.connection === "connecting" ? `${nameOf(e)}: connecting…` : nameOf(e)}
             </span>
+            {e.status.connection === "connected" && <Tracks tracks={props.tracks?.(e.instanceId)} />}
             {e.status.connection === "connected" && e.status.battery !== undefined && (
               <span className={batteryLow(e.status) ? "toysync-battery toysync-battery-low" : "toysync-battery"} title="Battery">
                 {e.status.battery} %
@@ -60,18 +75,7 @@ export function ToySyncBar(props: ToySyncBarProps) {
               ))}
           </span>
         ))}
-        {live.length === 0 &&
-          props.entries.map((e) => (
-            <button
-              key={e.instanceId}
-              type="button"
-              className="btn btn-secondary btn-sm toysync-btn toysync-connect"
-              onClick={() => props.onConnect(e.instanceId)}
-              aria-label={`Connect ${nameOf(e)}`}
-            >
-              Connect {nameOf(e)}
-            </button>
-          ))}
+        {live.length === 0 && <span className="toysync-muted">{NO_DEVICE_TEXT}</span>}
         {gainText && <span className="toysync-gain">{gainText}</span>}
         {calibrate && (
           <Link to={calibrateStartHref(calibrate.instanceId)} className="toysync-calibrate">
@@ -108,5 +112,16 @@ export function ToySyncBar(props: ToySyncBarProps) {
       )}
       {note && <div className="toysync-note">{note}</div>}
     </div>
+  );
+}
+
+/** "← stroke, twist": where a device's output comes from */
+function Tracks(props: { tracks: readonly string[] | undefined }) {
+  if (!props.tracks) return null;
+  const text = tracksText(props.tracks);
+  return (
+    <span className={props.tracks.length ? "toysync-tracks" : "toysync-tracks toysync-tracks-none"} title={`Script tracks: ${text}`}>
+      ← {text}
+    </span>
   );
 }

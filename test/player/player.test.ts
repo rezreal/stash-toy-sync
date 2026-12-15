@@ -9,9 +9,11 @@ import {
   gainNote,
   liveEntries,
   meterPercent,
+  linkedTracks,
   needingCalibration,
   scriptNote,
   shouldRender,
+  tracksText,
 } from "../../src/player/view.ts";
 
 function video(p: Partial<VideoLike> = {}): VideoLike {
@@ -100,6 +102,16 @@ describe("appendSlot", () => {
 const entry = (kind: DeviceEntry["kind"], status: DeviceStatus): DeviceEntry => ({ instanceId: kind, name: kind, kind, id: `${kind}-1`, status });
 
 describe("bar view", () => {
+  it("names the script tracks that drive a device, in script order", () => {
+    const ids = ["stroke", "twist", "vib"];
+    assert.deepEqual(linkedTracks({ vib: { target: "intensity" }, stroke: { target: "position" }, twist: { target: "off" } }, ids), ["stroke", "vib"]);
+    assert.deepEqual(linkedTracks({ twist: { target: "off" } }, ids), []);
+    // no script yet: nothing to say
+    assert.equal(linkedTracks({ stroke: { target: "auto" } }, []), undefined);
+    assert.equal(tracksText(["stroke", "vib"]), "stroke, vib");
+    assert.equal(tracksText([]), "no track");
+  });
+
   it("renders for interactive scenes, or while a device is connected", () => {
     assert.equal(shouldRender(true, []), true);
     assert.equal(shouldRender(false, []), false);

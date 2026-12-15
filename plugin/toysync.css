@@ -58,6 +58,19 @@
   white-space: nowrap;
 }
 
+/* "← stroke, twist": the script tracks driving the device in this scene */
+.toysync-tracks {
+  color: var(--ts-muted);
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toysync-tracks.toysync-tracks-none {
+  color: var(--ts-warn);
+}
+
 .toysync-battery,
 .toysync-gain {
   color: var(--ts-muted);

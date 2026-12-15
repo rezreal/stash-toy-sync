@@ -1,7 +1,9 @@
 // What the compact bar under the player shows. Pure, tested.
 import { OVER_INFLATED_TEXT, overInflated } from "../devices/sensor.ts";
 import type { DeviceEntry } from "../devices/manager.ts";
-import type { DeviceStatus } from "../devices/types.ts";
+import type { ChannelMapping, DeviceStatus } from "../devices/types.ts";
+import { STROKE_CHANNEL } from "../mapping/channels.ts";
+import { OFF_TARGET } from "../mapping/targets.ts";
 import type { ScriptState } from "../sync/scene.ts";
 
 export type { ScriptState };
@@ -17,6 +19,28 @@ export function shouldRender(interactive: boolean, entries: readonly DeviceEntry
 export function liveEntries(entries: readonly DeviceEntry[]): DeviceEntry[] {
   return entries.filter((e) => live(e.status));
 }
+
+/**
+ * The script tracks that drive a device in the open scene, for the bar:
+ * every channel its mapping doesn't switch off, in the script's order
+ * ("stroke" for the main stroke). Undefined while the scene has no script
+ * (nothing to link yet).
+ */
+export function linkedTracks(mapping: Record<string, ChannelMapping>, channelIds: readonly string[]): string[] | undefined {
+  if (channelIds.length === 0) return undefined;
+  return channelIds.filter((id) => {
+    const m = mapping[id];
+    return m !== undefined && m.target !== OFF_TARGET;
+  });
+}
+
+/** "stroke, twist" / "no track" */
+export function tracksText(tracks: readonly string[]): string {
+  return tracks.length ? tracks.map((t) => (t === STROKE_CHANNEL ? "stroke" : t)).join(", ") : "no track";
+}
+
+/** the line under an interactive scene while no device is connected */
+export const NO_DEVICE_TEXT = "No device connected. Connect one in the Toy Sync menu in the navbar.";
 
 /** the first connected device that needs calibration, if any */
 export function needingCalibration(entries: readonly DeviceEntry[]): DeviceEntry | undefined {

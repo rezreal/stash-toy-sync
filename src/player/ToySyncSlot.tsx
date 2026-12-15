@@ -8,10 +8,11 @@ import { loadFunscript } from "../funscript/load.ts";
 import { fileKeyOf, type StashFileLike } from "../mapping/sceneMap.ts";
 import type { Funscript } from "../funscript/parse.ts";
 import { getRuntime } from "../runtime.ts";
-import { useDeviceEntries, useEdging, useGain, useSyncedSettings } from "../ui/hooks.ts";
+import { isSensor } from "../devices/sensor.ts";
+import { useBinder, useDeviceEntries, useEdging, useGain, useSyncedSettings } from "../ui/hooks.ts";
 import { pageVideoSource } from "./pageSource.ts";
 import { ToySyncBar } from "./ToySyncBar.tsx";
-import { shouldRender, type ScriptState } from "./view.ts";
+import { linkedTracks, shouldRender, type ScriptState } from "./view.ts";
 import { tagNames } from "../edging/scene.ts";
 
 export interface StashScene {
@@ -66,6 +67,7 @@ export function ToySyncSlot(props: { scene?: StashScene }) {
   const entries = useDeviceEntries(rt.manager);
   const gain = useGain(rt.gains);
   const edging = useEdging(rt.edging);
+  useBinder(rt.binder);
   const interactive = props.scene?.interactive === true;
   const sceneId = props.scene?.id != null ? String(props.scene.id) : undefined;
   const load = useFunscript(interactive ? sceneId : undefined);
@@ -109,13 +111,15 @@ export function ToySyncSlot(props: { scene?: StashScene }) {
     if (interactive) void rt.manager.resumeAll();
   }, [rt, interactive]);
 
-  const onConnect = React.useCallback(
-    (instanceId: string) => {
-      // called in the click handler: the user gesture the Bluetooth picker needs
-      void rt.manager.connect(instanceId);
-    },
-    [rt],
-  );
+  // read on every render: useBinder re-renders when the mappings change
+  const tracks = (instanceId: string) => {
+    const d = rt.manager.device(instanceId);
+    if (!d || isSensor(d) || rt.binder.sceneId() !== sceneId) return undefined;
+    return linkedTracks(
+      rt.binder.mappingFor(d),
+      rt.binder.channels().map((c) => c.id),
+    );
+  };
   const onStop = React.useCallback(() => {
     // Stop means stopped: output 0 everywhere and disconnect, so the next tick can't start it again
     rt.engine.stop();
@@ -131,7 +135,7 @@ export function ToySyncSlot(props: { scene?: StashScene }) {
       scriptState={load.state}
       gain={gain}
       edging={edging}
-      onConnect={onConnect}
+      tracks={tracks}
       onStop={onStop}
     />
   );
