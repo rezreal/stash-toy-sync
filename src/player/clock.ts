@@ -1,8 +1,9 @@
-// The PlaybackClock self-timed drivers read (TCode at 50–100 Hz): stash's
-// scene player, read the same way the slot's engine tick reads it
+// The PlaybackClock self-timed drivers read (TCode at 50–100 Hz): the video
+// the playback host follows (host.ts: stash's scene player, or a scene
+// stash-webxr plays in VR), read the same way the engine tick reads it
 // (playback.ts: video.js time when there is a player, the element's state).
-// One page-wide clock (runtime.ts); the player slot feeds it the media
-// events, the scene binder scene changes and offset changes.
+// One page-wide clock (runtime.ts); the host feeds it the media events, the
+// scene binder scene changes and offset changes.
 //
 //   scriptMs() = video time × 1000 + scene offset + latency setting × rate
 //
@@ -14,7 +15,7 @@
 // is cheap enough for 100 calls a second.
 import type { PlaybackClock, PlaybackEvent } from "../devices/types.ts";
 import { createListeners } from "../util/timers.ts";
-import { findPlayer, findVideo, rateOf, readPlayback, VIDEO_PLAYER_ID, type RootLike } from "./playback.ts";
+import { findPlayer, findVideo, gettersOf, rateOf, readPlayback, VIDEO_PLAYER_ID, type GettersOption, type RootLike } from "./playback.ts";
 
 export interface VideoClock extends PlaybackClock {
   /** the playback rate, 1 = normal speed (1 without a video) */
@@ -31,8 +32,8 @@ export interface VideoClock extends PlaybackClock {
 export interface VideoClockOptions {
   /** the player root; default: document.getElementById("VideoJsPlayer") */
   root?: () => RootLike | null;
-  /** extra ways to find the video.js player (see playback.ts findPlayer) */
-  getters?: (() => unknown)[];
+  /** extra ways to find the video.js player (see playback.ts findPlayer); a function is asked on every call */
+  getters?: GettersOption;
   /** the latency setting in ms */
   latencyMs?: () => number;
 }
@@ -64,7 +65,7 @@ export function mediaEventToPlayback(type: string): PlaybackEvent | undefined {
 
 export function createVideoClock(opts: VideoClockOptions = {}): VideoClock {
   const root = opts.root ?? defaultRoot;
-  const getters = opts.getters ?? [];
+  const getters = () => gettersOf(opts.getters);
   const latency = opts.latencyMs ?? (() => 0);
   const listeners = createListeners<PlaybackEvent>();
   let offset = 0;
@@ -74,7 +75,7 @@ export function createVideoClock(opts: VideoClockOptions = {}): VideoClock {
     const video = findVideo(r);
     if (!video) return undefined;
     let sec = video.currentTime;
-    const player = findPlayer(r, getters);
+    const player = findPlayer(r, getters());
     if (player) {
       try {
         sec = player.currentTime();
@@ -87,7 +88,7 @@ export function createVideoClock(opts: VideoClockOptions = {}): VideoClock {
 
   function rate(): number {
     const r = root();
-    return rateOf(findVideo(r), findPlayer(r, getters));
+    return rateOf(findVideo(r), findPlayer(r, getters()));
   }
 
   return {
@@ -99,7 +100,7 @@ export function createVideoClock(opts: VideoClockOptions = {}): VideoClock {
     },
     videoMs,
     rate,
-    playing: () => readPlayback(root(), getters).playing,
+    playing: () => readPlayback(root(), getters()).playing,
     onChange: (cb) => listeners.add(cb),
     setOffsetMs(ms) {
       offset = Number.isFinite(ms) ? ms : 0;

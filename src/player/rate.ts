@@ -9,7 +9,7 @@
 //   again when the factor rises. Pressing play during such a pause wins: the
 //   plugin doesn't pause again until the factor has risen above 0 once.
 // - The <video> can be replaced: everything is looked up on every call.
-import { findPlayer, findVideo, rateOf, type PlayerLike, type RootLike, type VideoLike } from "./playback.ts";
+import { findPlayer, findVideo, gettersOf, rateOf, type GettersOption, type PlayerLike, type RootLike, type VideoLike } from "./playback.ts";
 
 export interface PlaybackRateControl {
   /** the factor on the user's speed: 0 = pause, 1 or null = the user's speed, untouched */
@@ -20,7 +20,8 @@ export interface PlaybackRateControl {
 
 export interface PlaybackRateOptions {
   root: () => RootLike | null;
-  getters?: (() => unknown)[];
+  /** a function is asked on every call (the playback source can change) */
+  getters?: GettersOption;
   log?: Pick<Console, "warn">;
 }
 
@@ -32,7 +33,7 @@ type WritableVideo = VideoLike & { playbackRate?: number; pause?(): void; play?(
 type WritablePlayer = PlayerLike & { playbackRate?(rate?: number): number; pause?(): void; play?(): unknown };
 
 export function createPlaybackRateControl(opts: PlaybackRateOptions): PlaybackRateControl {
-  const getters = opts.getters ?? [];
+  const getters = () => gettersOf(opts.getters);
   const log = opts.log ?? console;
   let base = 1;
   /** the rate this control last wrote; undefined = it isn't controlling the rate */
@@ -80,7 +81,7 @@ export function createPlaybackRateControl(opts: PlaybackRateOptions): PlaybackRa
         pausedByUs = false;
         return;
       }
-      const player = findPlayer(root, getters) as WritablePlayer | null;
+      const player = findPlayer(root, getters()) as WritablePlayer | null;
       const current = rateOf(video, player);
       // a rate this control didn't set is the user's choice
       if (applied === undefined || Math.abs(current - applied) > SAME) base = current;

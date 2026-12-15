@@ -15,8 +15,7 @@ import { createSceneBinder, type SceneBinder } from "./mapping/binder.ts";
 import { SCENE_FIELD } from "./mapping/sceneMap.ts";
 import { createSceneMapStore, type SceneMapStore } from "./mapping/store.ts";
 import { createVideoClock, type VideoClock } from "./player/clock.ts";
-import { playerGetters } from "./player/getters.ts";
-import { VIDEO_PLAYER_ID, type RootLike } from "./player/playback.ts";
+import { createPlaybackHost, type PlaybackHost } from "./player/host.ts";
 import { createPlaybackRateControl } from "./player/rate.ts";
 import { saveSceneCustomField } from "./stash/sceneFields.ts";
 import { createSyncEngine, type SyncEngine } from "./sync/engine.ts";
@@ -47,6 +46,8 @@ export interface Runtime {
   sceneMaps: SceneMapStore;
   /** applies the open scene's script and mapping to the engine and the devices */
   binder: SceneBinder;
+  /** which video the devices follow: the scene page's player, or an external one (VR) that wins while it plays */
+  host: PlaybackHost;
   /** applies new settings everywhere (engine, drivers); a no-op when nothing changed */
   setSettings(s: Settings): void;
   /** the first Lovense instance, when registered (legacy status and the deprecated window.stashLovense) */
@@ -72,9 +73,12 @@ export function getRuntime(): Runtime {
   const engine = createSyncEngine({ output: { drive: (f, perKind) => manager.driveAll(f, perKind) }, gain: () => gains.gain() });
   const nudges = createNudgeLimiter(defaultNow);
   const scene = createSceneTracker();
-  const clock = createVideoClock({ getters: playerGetters(), latencyMs: () => settings.get().latencyMs });
+  // the clock (and edging's rate control below) follow the playback host's active video
+  let host: PlaybackHost | undefined;
+  const clock = createVideoClock({ root: () => host?.root() ?? null, getters: () => host?.getters() ?? [], latencyMs: () => settings.get().latencyMs });
   const sceneMaps = createSceneMapStore({ saveField: (id, value) => saveSceneCustomField(id, SCENE_FIELD, value) });
   const binder = createSceneBinder({ manager, engine, store: sceneMaps, settings, clock, gain: () => gains.gain() });
+  host = createPlaybackHost({ sceneMaps, binder, scene, engine, clock });
   // the open scene's edging overrides (its toysync_map), if it has any
   const sceneEdging = () => {
     const st = sceneMaps.state();
@@ -87,8 +91,8 @@ export function getRuntime(): Runtime {
     return edgingInScene({ open: !!open, tags: open?.tags, tag: settings.get().edgingTag, override: sceneEdging()?.enabled });
   };
   const playbackRate = createPlaybackRateControl({
-    root: () => (globalThis.document?.getElementById(VIDEO_PLAYER_ID) as RootLike | null | undefined) ?? null,
-    getters: playerGetters(),
+    root: () => host?.root() ?? null,
+    getters: () => host?.getters() ?? [],
   });
   // Edging: the sensor's readings in; its factor out as a gain source of its
   // own, and a hold for the devices the gain doesn't reach (self-timed ones).
@@ -154,6 +158,8 @@ export function getRuntime(): Runtime {
   settings.onChange((s) => {
     edging.refresh();
     engine.setSettings(s);
+    // the open scene's mapping view follows the axisMap setting
+    host?.refresh();
     nudges.setLimits({ cooldownMs: s.nudgeCooldownSec * 1000, perMinute: s.nudgesPerMinute });
   });
   // a new gain applies right away (the drivers still rate-limit)
@@ -171,6 +177,7 @@ export function getRuntime(): Runtime {
     clock,
     sceneMaps,
     binder,
+    host,
     setSettings: (s) => settings.set(s),
     lovense: () => manager.device("lovense") as LovenseToy | undefined,
   };

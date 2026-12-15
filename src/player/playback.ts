@@ -16,6 +16,15 @@
 import type { PlaybackState } from "../sync/engine.ts";
 
 export const VIDEO_PLAYER_ID = "VideoJsPlayer";
+
+/** extra ways to find a root's video.js player (see findPlayer) */
+export type PlayerGetters = readonly (() => unknown)[];
+/** getters, fixed or looked up on every call (the playback source can change) */
+export type GettersOption = PlayerGetters | (() => PlayerGetters);
+
+export function gettersOf(opt: GettersOption | undefined): PlayerGetters {
+  return typeof opt === "function" ? opt() : (opt ?? []);
+}
 /** HTMLMediaElement.HAVE_FUTURE_DATA: playback can advance */
 const HAVE_FUTURE_DATA = 3;
 
@@ -54,7 +63,7 @@ function isPlayer(p: unknown): p is PlayerLike {
 }
 
 /** the video.js player of this root: its own `player`, else one of the getters whose el() is the root */
-export function findPlayer(root: RootLike | null, getters: (() => unknown)[] = []): PlayerLike | null {
+export function findPlayer(root: RootLike | null, getters: PlayerGetters = []): PlayerLike | null {
   if (!root) return null;
   if (isPlayer(root.player)) return root.player;
   for (const get of getters) {
@@ -91,7 +100,7 @@ export function rateOf(video: VideoLike | null, player: PlayerLike | null): numb
 }
 
 /** playing = not paused, not ended, not seeking, with data to play; time from video.js when possible */
-export function readPlayback(root: RootLike | null, getters: (() => unknown)[] = []): PlaybackState {
+export function readPlayback(root: RootLike | null, getters: PlayerGetters = []): PlaybackState {
   const video = findVideo(root);
   if (!video) return { playing: false, timeSec: 0, rate: 1 };
   const player = findPlayer(root, getters);

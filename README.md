@@ -2,8 +2,10 @@
 
 A **UI-only** [stash](https://github.com/stashapp/stash) plugin (v0.31.0) that
 drives Bluetooth toys from a scene's funscript while the scene plays in
-stash's own scene player. No vendor app, no server-side component: the
-browser talks to the devices directly over **Web Bluetooth**.
+stash's own scene player, or inside VR through
+[stash-webxr](https://github.com/rezreal/stash-webxr) (see *VR playback*). No
+vendor app, no server-side component: the browser talks to the devices
+directly over **Web Bluetooth**.
 
 Devices:
 
@@ -575,6 +577,102 @@ Settings › Plugins › Toy Sync. All optional.
 Values are read leniently: missing, empty or invalid values use the default,
 out-of-range numbers are clamped (frequencies to 1–1000 Hz).
 
+## VR playback through stash-webxr
+
+With the [WebXR](https://github.com/rezreal/stash-webxr) plugin installed,
+scenes played **inside VR** drive the devices too, and a Toy Sync panel
+shows in the headset. Without WebXR (or with a version whose
+`window.stashXR` has no `onPlayback` / `hud`) none of this exists and Toy
+Sync works exactly as without it.
+
+**Connect the devices on the page first**, then enter VR: the browser's
+Bluetooth picker can't open inside an immersive session. Devices paired
+before reconnect on their own when a scene with a script starts in VR (where
+the browser supports that, see *Setup*). On a headset browser without Web
+Bluetooth, *Intiface Central* on a computer in the same network (over
+`wss://`) is the way in.
+
+**Playing a scene in VR** (WebXR's *Play in VR*, its default): WebXR plays
+the scene on a `<video>` of its own, not in stash's scene player. Toy Sync
+binds that scene as if it played on the scene page: it reads the scene's
+details from stash (interactive, the stored `toysync_map` / `tcode_map`,
+the first file, the tags for the *Edging tag*), loads its funscript and the
+plugin settings, and follows that element's time, pause, seeking, buffering
+and speed. Everything works as on the scene page: every device kind,
+self-timed devices (TCode, strokers, PiuPiu), the latency and scene offset,
+edging including the slowdown (WebXR's console shows the speed, e.g.
+`Playing · 0.5×`), nudges and the hook events.
+
+- **One scene at a time.** While WebXR reports a scene playing in VR, the
+  devices follow it, even if a scene page is open behind the session; when
+  you go back to the library (or VR ends) the scene page's player, if one is
+  open, takes over again. Switching always stops every device first.
+- **Focus mode** (another plugin, e.g. Skilltree, showing the scene page's
+  own player in VR) is the scene page's player: Toy Sync follows it there as
+  always and ignores what WebXR reports for it.
+- **Hand-off** (WebXR's *Play* set to `handoff`) leaves VR and plays on the
+  scene page: the usual scene page binding.
+
+**The panel in the headset** (WebXR's `hud()`; under the video in focus
+mode, beside the console to the right while a library scene plays):
+
+- each connected device with its name, battery and a live output meter (A
+  and B for two-channel devices), a sensor with its reading,
+- edging while armed: its phase and the density against the threshold (the
+  tick on the meter),
+- the messages the bar under the player shows (calibrate first, no sensor
+  reading, no funscript, low battery, errors),
+- a large **Stop**: like Stop under the player, output 0 on every device and
+  disconnect them all (reconnect on the page).
+
+With nothing connected in a scene with a script it shows one line instead:
+connect the devices on the page before entering VR. Otherwise there is no
+panel. It updates at most five times a second and only uploads when it
+changed.
+
+**Safety** is the same as on the scene page: output only while that
+element actually plays, and 0 on pause, seeking, buffering, the end, Back
+to the library, the session ending, and WebXR's contract going away
+(checked every second).
+
+### The consumer side of `window.stashXR`
+
+Toy Sync keeps its own copy of the members it uses (`src/xr/contract.ts`;
+WebXR's README, *Contract for other plugins*, is the reference) and feature
+detects each one: `window.stashXR`, else the `stashxr:ready` event;
+`onSession`, `onPlayback` and `hud` only when they are functions.
+
+- `onPlayback(cb)`: only `source: "library"` with a scene id and an element
+  is followed (`"page"` is the scene page's own player, already bound).
+  `null`, another scene or another element rebinds; answers that arrive for
+  an older report are dropped.
+- `onSession(cb)`: the panel exists while a session runs; `null` also ends
+  any playback.
+- `hud(canvas, { placement: "below", widthM: 1.4 })`: two fixed canvases
+  (1200 × 480 for the panel, 1200 × 140 for the one line), registered again
+  when that changes, never resized; `update()` after each repaint, `remove()`
+  when the session ends. A select is hit-tested against the same widget
+  list the panel was painted from (`src/xr/hudView.ts`).
+- `video.playbackRate` and `pause()` / `play()` on the library element come
+  from edging's slowdown only, as on the scene page.
+
+### Unverified on hardware
+
+Written and tested with fakes (no headset). Not yet confirmed:
+
+- that the in-VR player's element keeps sending its media events (pause,
+  seeking, waiting) and a moving `currentTime` while the page is behind the
+  immersive session, and that timers on the page run often enough there for
+  ~50 ms ticks and the self-timed devices' 10–20 ms loops,
+- Web Bluetooth on the Pico browser at all; if it has none, Intiface over
+  `wss://` from the headset, and whether devices paired before entering VR
+  stay connected through the session,
+- the slowdown on the in-VR player (rates down to about 0.1×, pause at the
+  edge) on a headset's video decoder,
+- the panel: legibility of 30–40 px text on a 1.4 m wide quad (0.58 m beside
+  the console), whether Stop is easy to hit, and stacking with Skilltree's
+  panel in focus mode.
+
 ## Hook contract for other plugins (version 2)
 
 Other UI plugins (e.g. Skilltree) can scale the output, request nudges and
@@ -720,7 +818,9 @@ is still dispatched, and `window.stashLovense` (`version: 1`,
   never exceeds the device's absolute maximum.
 - **0 on pause, seek, stop, leaving the scene and a dropped link.** Output
   only runs while the video is actually playing (not paused, ended, seeking or
-  buffering) with a script. Every stop sends an explicit 0, and 0 is held a
+  buffering) with a script. In VR the same holds for WebXR's player, and
+  going back to the library, the session ending and the contract going away
+  stop everything too (see *VR playback*). Every stop sends an explicit 0, and 0 is held a
   little longer than the rate limits so a quick resume can't swallow it.
   Closing the tab sends a best-effort 0.
 - **Self-timed devices** (TCode, PiuPiu) follow the same rules from their
@@ -735,7 +835,7 @@ is still dispatched, and `window.stashLovense` (`version: 1`,
 - **E-stim: below the waist only.** Never place electrodes across the chest,
   near the heart, on the head or neck. Not with a pacemaker, heart condition,
   epilepsy or during pregnancy. Start low.
-- **Stop** under the player stops and disconnects every device; *Strength*
+- **Stop** under the player (and on the VR panel) stops and disconnects every device; *Strength*
   caps Lovense output (including snap pulses, minimum level and Test).
 - The plugin never powers a device off. Switch it off with its button.
 - If anything feels wrong, pause the video, press Stop, or switch the device
@@ -773,7 +873,7 @@ a `DriverContext`: `settings()` (the parsed settings, e.g. `estimSpeedMinHz`),
 The `DeviceManager` calls the factory once per device of that kind, calls
 `drive(frame | null)` from every engine tick (about every 50 ms while a
 scene plays, plus right away on pause, seek and gain changes; not at all
-while no scene page is open), fans nudges and stops out, and retries a
+while no scene page is open and no scene plays in VR), fans nudges and stops out, and retries a
 dropped link with `resume()` unless the driver sets `selfReconnects`. `src/devices/estim.ts` (`channelIntensities`,
 `channelLevels`, `estimFrequencyHz`) and `src/devices/calibration.ts`
 (`levelFor`, `validateCalibration`, `loadCalibration` / `saveCalibration`)

@@ -1,22 +1,18 @@
 // Mounted next to stash's ScenePlayer (see patch.tsx). Loads the scene's
-// funscript, binds the scene (script + stored mapping) to the devices, ticks
-// the sync engine from the player every TICK_MS, feeds the playback clock the
-// media events and shows the bar. stash keeps ScenePlayer (and so this slot)
-// mounted across scene changes; the script follows scene.id.
+// funscript and hands the scene and the page's video to the playback host
+// (host.ts), which binds the scene (script + stored mapping) to the devices,
+// ticks the sync engine from the player every TICK_MS and feeds the playback
+// clock the media events; shows the bar. stash keeps ScenePlayer (and so
+// this slot) mounted across scene changes; the script follows scene.id.
 import { loadFunscript } from "../funscript/load.ts";
 import { fileKeyOf, type StashFileLike } from "../mapping/sceneMap.ts";
-import { mediaEventToPlayback } from "./clock.ts";
-import { playerGetters } from "./getters.ts";
 import type { Funscript } from "../funscript/parse.ts";
 import { getRuntime } from "../runtime.ts";
 import { useDeviceEntries, useEdging, useGain, useSyncedSettings } from "../ui/hooks.ts";
-import { readPlayback, VIDEO_PLAYER_ID } from "./playback.ts";
+import { pageVideoSource } from "./pageSource.ts";
 import { ToySyncBar } from "./ToySyncBar.tsx";
 import { shouldRender, type ScriptState } from "./view.ts";
 import { tagNames } from "../edging/scene.ts";
-
-export const TICK_MS = 50;
-const MEDIA_EVENTS = ["pause", "play", "playing", "ended", "seeking", "seeked", "waiting", "emptied"];
 
 export interface StashScene {
   id?: string;
@@ -66,7 +62,7 @@ function useFunscript(sceneId: string | undefined): ScriptLoad {
 
 export function ToySyncSlot(props: { scene?: StashScene }) {
   const rt = getRuntime();
-  const settings = useSyncedSettings(rt);
+  useSyncedSettings(rt);
   const entries = useDeviceEntries(rt.manager);
   const gain = useGain(rt.gains);
   const edging = useEdging(rt.edging);
@@ -74,75 +70,44 @@ export function ToySyncSlot(props: { scene?: StashScene }) {
   const sceneId = props.scene?.id != null ? String(props.scene.id) : undefined;
   const load = useFunscript(interactive ? sceneId : undefined);
 
-  // the stored mapping of the scene (toysync_map, else a migrated tcode_map)
+  // the scene page's binding: its scene (stored mapping, script, tags) and
+  // its video. The playback host applies it (mapping, engine, devices, the
+  // open scene, the tick and the clock), unless an external playback (VR)
+  // has the devices just now.
+  const source = React.useMemo(() => pageVideoSource(), []);
   const fields = props.scene?.custom_fields ?? undefined;
   const fieldsKey = JSON.stringify(fields ?? null);
   const fileKey = fileKeyOf(props.scene?.files?.[0]);
-  React.useEffect(() => {
-    if (!sceneId) return;
-    rt.sceneMaps.bind(sceneId, fields, fileKey);
-  }, [rt, sceneId, fieldsKey, fileKey]);
-  React.useEffect(() => {
-    if (!sceneId) return;
-    return () => rt.sceneMaps.unbind(sceneId);
-  }, [rt, sceneId]);
-
-  // the script and the mapping go to the engine and the devices (self-timed ones get their program)
-  React.useEffect(() => {
-    rt.binder.setScene(sceneId ? { sceneId, script: load.sceneId === sceneId && load.state === "ready" ? load.script : undefined } : undefined);
-  }, [rt, sceneId, load]);
-  React.useEffect(() => () => rt.binder.setScene(undefined), [rt]);
-
-  // the open scene: nudges need one, the devices page shows its mapping
   const title = props.scene?.title || undefined;
   const tags = tagNames(props.scene?.tags);
   const tagsKey = JSON.stringify(tags);
   React.useEffect(() => {
-    if (!sceneId) {
-      rt.scene.set(undefined);
-      return;
-    }
-    const mapping = rt.engine.mapping();
-    rt.scene.set({
-      id: sceneId,
-      interactive,
-      scriptState: interactive ? load.state : "none",
-      ...(title ? { title } : {}),
-      ...(tags.length > 0 ? { tags } : {}),
-      ...(mapping ? { mapping } : {}),
+    const ready = load.sceneId === sceneId && load.state === "ready";
+    rt.host.set("page", {
+      source,
+      ...(sceneId
+        ? {
+            scene: {
+              sceneId,
+              interactive,
+              scriptState: load.state,
+              ...(ready && load.script ? { script: load.script } : {}),
+              ...(title ? { title } : {}),
+              ...(tags.length > 0 ? { tags } : {}),
+              fields,
+              fileKey,
+            },
+          }
+        : {}),
     });
-  }, [rt, sceneId, title, interactive, load, settings, tagsKey]);
-  React.useEffect(() => () => rt.scene.set(undefined), [rt]);
+  }, [rt, source, sceneId, interactive, load, title, tagsKey, fieldsKey, fileKey]);
+  // unmount: the page's binding goes (every device stops unless an external playback has them)
+  React.useEffect(() => () => rt.host.set("page", undefined), [rt, source]);
 
   // devices paired on an earlier visit reconnect without a click
   React.useEffect(() => {
     if (interactive) void rt.manager.resumeAll();
   }, [rt, interactive]);
-
-  React.useEffect(() => {
-    const getters = playerGetters();
-    const tick = () => rt.engine.tick(readPlayback(document.getElementById(VIDEO_PLAYER_ID), getters));
-    tick();
-    const id = window.setInterval(tick, TICK_MS);
-    // react to pause / end / seek right away, not on the next tick (timers
-    // run slower in background tabs). Media events don't bubble, but a
-    // capturing listener on the document sees them.
-    const onMedia = (e: Event) => {
-      const root = document.getElementById(VIDEO_PLAYER_ID);
-      if (root && e.target instanceof Node && root.contains(e.target)) {
-        tick();
-        const ev = mediaEventToPlayback(e.type);
-        if (ev) rt.clock.notify(ev);
-      }
-    };
-    for (const name of MEDIA_EVENTS) document.addEventListener(name, onMedia, true);
-    return () => {
-      window.clearInterval(id);
-      for (const name of MEDIA_EVENTS) document.removeEventListener(name, onMedia, true);
-      // unmount: every device stops
-      rt.engine.stop();
-    };
-  }, [rt]);
 
   const onConnect = React.useCallback(
     (instanceId: string) => {
