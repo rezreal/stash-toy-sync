@@ -16,7 +16,8 @@
 //   (~150 ms); position mode = depth (100 - pos), `invert` flips it
 // - balance: depth / 100 (pos 100 = out -> 0 = channel A; deepest -> B);
 //   a file marked `inverted` is taken as is; 0.5 outside the script
-// - speed: stroke speed over speedFull, lightly smoothed (~60 ms)
+// - speed (e-stim pulse frequency): unset; the stroke speed over speedFull
+//   (lightly smoothed, ~60 ms) only where a mapping puts the stroke on it
 // and from embedded axes (sync/axes.ts), which win over the stroke:
 // - a mapped intensity / balance / speed axis replaces the stroke value
 // - mapped a / b axes are sent as frame.a / frame.b (they replace
@@ -311,7 +312,8 @@ export function createSyncEngine(opts: SyncEngineOptions): SyncEngine {
         targets: {
           intensity: strokeOr("intensity"),
           balance: strokeOr("balance"),
-          speed: strokeOr("speed"),
+          // "auto" doesn't drive the pulse frequency
+          speed: src.speed,
           a: src.a,
           b: src.b,
         },

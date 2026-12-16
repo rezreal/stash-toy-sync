@@ -13,9 +13,13 @@
 // - a / b: the channel's value, 0 outside it; unset when nothing maps them
 // - intensity: its channel, else the "auto" channel, else max(a, b)
 // - balance: its channel, falling back to the auto channel's depth, else 0.5
-// - speed: its channel, falling back to the auto channel's speed, else 0
+// - speed (pulse frequency): its channel, else unset (the device's fixed
+//   frequency; "auto" doesn't drive it)
+// - speedA / speedB, shape, shapeA / shapeB: their channel, else unset
+// From the main stroke the frequency targets read the stroke speed, the
+// shape targets the stroke intensity.
 // Snap pulses lift intensity, a and b; the gain multiplies them (never
-// balance or speed).
+// balance, frequency or shape).
 import type { ChannelMapping, DriveFrame } from "../devices/types.ts";
 import { STROKE_CHANNEL } from "./channels.ts";
 import { AUTO_TARGET, OFF_TARGET } from "./targets.ts";
@@ -51,6 +55,17 @@ export function applyChannelMapping(v: number, m: Pick<ChannelMapping, "invert" 
 
 type Part = "intensity" | "balance" | "speed";
 
+type PulseKey = "speed" | "speedA" | "speedB" | "shape" | "shapeA" | "shapeB";
+/** the frame's pulse fields and what they read from the main stroke */
+const PULSE_PARTS: readonly [PulseKey, Part][] = [
+  ["speed", "speed"],
+  ["speedA", "speed"],
+  ["speedB", "speed"],
+  ["shape", "intensity"],
+  ["shapeA", "intensity"],
+  ["shapeB", "intensity"],
+];
+
 /** the mapping without "off" entries (a channel absent here isn't used) */
 export function activeMapping(mapping: Readonly<Record<string, ChannelMapping>>): Record<string, ChannelMapping> {
   const out: Record<string, ChannelMapping> = {};
@@ -82,13 +97,16 @@ export function buildFrame(mapping: Readonly<Record<string, ChannelMapping>>, sr
   else intensity = Math.max(a ?? 0, b ?? 0);
   const autoBalance = value(auto, "balance");
   const balance = value(first.get("balance"), "balance") ?? autoBalance ?? 0.5;
-  const autoSpeed = value(auto, "speed");
-  const speed = value(first.get("speed"), "speed") ?? autoSpeed ?? 0;
 
   const g = clamp01(gain);
   const lift = (v: number) => clamp01(Math.max(v, pulse) * g);
-  const frame: DriveFrame = { intensity: lift(intensity), balance: clamp01(balance), speed: clamp01(speed), gain: g };
+  const frame: DriveFrame = { intensity: lift(intensity), balance: clamp01(balance), gain: g };
   if (a !== undefined) frame.a = lift(a);
   if (b !== undefined) frame.b = lift(b);
+  // pulse frequency and shape: only what a channel drives (0 outside its actions)
+  for (const [target, part] of PULSE_PARTS) {
+    const entry = first.get(target);
+    if (entry) frame[target] = clamp01(value(entry, part) ?? 0);
+  }
   return frame;
 }

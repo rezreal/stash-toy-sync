@@ -76,9 +76,11 @@ working for this version (see *Hook contract*).
 4. **Turn the device on** and make sure its vendor app (Lovense Remote /
    Connect, DG-Lab) is **not connected to it**. A device connected to a phone
    stops advertising and won't appear in the browser.
-5. Open an **interactive scene** (one with a funscript). Below the player is a
-   small bar: click **Connect Lovense** (or open the devices page) and pick
-   the device in the browser's Bluetooth list.
+5. Open the **Toy Sync** menu in the navbar (or the devices page), click
+   **Connect** next to the device and pick it in the browser's Bluetooth
+   list. In an interactive scene (one with a funscript), the bar below the
+   player then shows each connected device and the script channels that
+   drive it.
 
 The browser remembers the permission. Where Chrome supports
 `navigator.bluetooth.getDevices()`, devices reconnect on their own the next
@@ -128,13 +130,19 @@ A tab next to stash's own scene tabs. For the open scene:
   state, live output meters, Connect / Disconnect, its preview (TCode: the 3D
   view) and one row per channel:
   - **Target**: what the channel drives on this device (the device's own
-    targets, grouped; or Off). Lovense: Vibration. Coyote: Auto, Intensity,
-    Channel A, Channel B, Balance A↔B, Pulse frequency. TCode: its axes.
+    targets, grouped; or Off). Lovense: Vibration. Coyote: Auto; for both
+    channels Intensity, Balance A↔B, Pulse frequency, Pulse shape; and per
+    channel (A, B) its strength, pulse frequency and pulse shape, so each
+    Coyote channel can follow three script channels. TCode: its axes.
   - **Invert** and **Min / Max** (0–100): the channel's full range is lerped
     into this window, so the motion keeps its shape (Min above Max flips it).
   - **Test**: sweeps the channel's target where the driver supports it
     (TCode), otherwise the device's short test pulse.
   - **Default**: back to the device's default for that channel.
+- **Pulse feel in this scene** (Coyote): per channel a fixed pulse frequency
+  (Hz) and pulse shape (%) for this scene, used where no script channel
+  drives them. Empty fields use the device's pulse feel (devices page).
+  Saved with the mapping.
 - **Save to scene** stores the mapping in the scene; **Revert** goes back to
   what is stored; **Use defaults** (then Save) removes the scene's mapping.
 
@@ -163,7 +171,9 @@ Shown for interactive scenes, and on any scene while a device is connected
   status, battery, live meters per channel, the stored calibration and a
   **Calibrate** link for e-stim devices (highlighted when calibration is
   needed), the driver's own actions and settings panel (TCode: preset and
-  axis limits), and for self-timed devices which scene they are playing.
+  axis limits; Coyote: its **Pulse feel**, the fixed pulse frequency and
+  shape per channel with a Test button), and for self-timed devices which
+  scene they are playing.
   A sensor's card shows its reading instead of meters and has no Test or
   Stop (see *Sensors*).
   **Add another …** adds a device of that kind; **Remove** (on every device
@@ -239,7 +249,9 @@ edit by hand:
   `{ "invert": true }` inverts the default target; `"target": "off"` switches
   the channel off for that device. Channels not listed keep the default.
 - `options` holds per-scene options of a device (TCode: `generate`, the
-  per-scene *Fill in missing axes* level). The tab shows them read-only.
+  per-scene *Fill in missing axes* level; Coyote: `freqA`, `freqB` in Hz and
+  `shapeA`, `shapeB` in %, its *Pulse feel in this scene*). The tab edits
+  the Coyote's; others it shows read-only.
 - `offsetMs` is the scene offset.
 - `edging` (optional) overrides edging for this scene: `enabled` switches
   edging on or off here whatever the scene's tags say (absent = by the
@@ -328,7 +340,7 @@ nothing to stop, and frames, nudges and the gain never reach them.
   manual recommends inflating to less than 60 kPa: a reading above that
   gets a warning under the player and on the sensor's card. (The warning
   goes by the reading, so it is off if you zeroed while inflated.)
-- **Connect** on `/toysync`, in the navbar menu or under the player, and pick
+- **Connect** on `/toysync` or in the navbar menu, and pick
   `47L124000` in the browser's Bluetooth list. If it isn't listed, close the
   DG-LAB app and press the sensor's power button five times in a row: the
   Bluetooth icon on its display turns yellow when it can be found.
@@ -415,7 +427,7 @@ one `allow: false` is enough to arm it again.
   threshold. It stays there during the cooldown and comes back up to your
   speed with the output over *Edging ramp*. Every device follows the video's
   time, so strokers move slower, and speed-based output (vibration in speed
-  mode, e-stim frequency) follows the slowed stroke too. The speed changes in
+  mode, an e-stim frequency mapped to the stroke) follows the slowed stroke too. The speed changes in
   steps of 0.05, at most 1× per second. It is a factor on the speed you chose
   in the player's menu; a speed you pick in between becomes the new base.
   With 0 the approach slows to 0.25× and the video pauses at the edge; it
@@ -478,8 +490,10 @@ every device the same frame), which each device reads in its own way:
 | --- | --- | --- | --- |
 | intensity | 0..1 overall strength | speed mode: stroke speed; position mode: depth | all devices |
 | balance | 0 = channel A, 1 = channel B | depth: pos 100 (out) = A, deepest = B | e-stim |
-| speed | 0..1 pulse speed | stroke speed | e-stim (frequency) |
+| speed | 0..1 pulse frequency, both channels | stroke speed, only when mapped to it | e-stim |
 | a / b | 0..1 per-channel strength | – (only from mapped axes) | e-stim |
+| speedA / speedB | 0..1 pulse frequency of one channel | stroke speed, only when mapped to it | e-stim |
+| shape, shapeA / shapeB | 0..1 pulse shape (both / one channel) | stroke intensity, only when mapped to it | e-stim |
 
 **From the stroke** (the main axis, with the file's `range` applied):
 
@@ -492,7 +506,9 @@ every device the same frame), which each device reads in its own way:
   point). A file marked `inverted` is taken as is (depth = pos). *Invert
   position mode* flips the intensity (not the balance).
 - **balance** = depth / 100 in both modes (0.5 outside the script).
-- **speed** = stroke speed / *Full-power speed*, lightly smoothed (~60 ms).
+- **speed** = stroke speed / *Full-power speed*, lightly smoothed (~60 ms),
+  only when the stroke is mapped to a frequency target: otherwise the pulse
+  frequency is unset and the device uses its fixed pulse feel.
 
 **Multi-axis scripts:** axes embedded in the funscript (v1.1
 `axes: [{ id, actions }]` or v2 `channels: { name: … }`) can drive any part.
@@ -510,19 +526,22 @@ is empty, these are detected automatically (case-insensitive):
 
 Axis positions 0–100 become 0..1. Precedence: a mapped axis beats the
 stroke-derived value; direct `a` / `b` replace intensity × balance for their
-channel; anything not mapped follows the stroke. A script with mapped axes but
+channel; intensity and balance not mapped follow the stroke; a pulse
+frequency not mapped stays at the device's fixed pulse feel. A script with mapped axes but
 no stroke works too (intensity is then the stronger of `a` / `b`). A mapped
 `a` / `b` axis outside its actions is 0 on that channel.
 
 With the per-scene mapping, a target is fed by the channel mapped to it (after
 its invert and min/max window): the main stroke gives its mode-dependent
-intensity for intensity / a / b, its depth for balance and its speed for
-speed; any other channel gives its position / 100. The **Auto** target (the
-default for the stroke on e-stim devices) feeds intensity, balance and speed
-from the stroke as above, each only while no other channel is mapped to it.
+intensity for intensity / a / b and the shape targets, its depth for
+balance and its speed for the frequency targets; any other channel gives its
+position / 100. The **Auto** target (the default for the stroke on e-stim
+devices) feeds intensity and balance from the stroke as above, each only
+while no other channel is mapped to it. It doesn't drive the pulse
+frequency.
 
-**Gain** from other plugins multiplies intensity, `a` and `b`, never balance
-or speed.
+**Gain** from other plugins multiplies intensity, `a` and `b`, never balance,
+pulse frequency or shape.
 
 **Snap pulses:** if the funscript has a `snap` axis, each rising edge lifts
 intensity (and `a` / `b`) to full for 300 ms (× gain), at most 3 pulses per
@@ -544,8 +563,22 @@ else intensity panned by balance (A = intensity × min(1, 2 × (1 − balance)),
 B = intensity × min(1, 2 × balance): both at full intensity in the middle).
 It becomes a device level inside the channel's calibration: 0 at or below
 0.005, else first felt + strength × (comfort max − first felt), never above
-hard max. Speed sets the pulse frequency between *E-stim frequency at
-slowest* and *at fastest*. An uncalibrated channel outputs nothing.
+hard max. An uncalibrated channel outputs nothing.
+
+The **pulse feel** of each channel is its pulse frequency and pulse shape:
+- from the script where a channel is mapped to it (the per-channel target
+  wins over the both-channels one); a frequency 0..1 spans *E-stim frequency
+  at slowest* to *at fastest*, a shape 0..1 is 0–100 %;
+- else the scene's *Pulse feel in this scene*;
+- else the device's **Pulse feel** on the devices page (stored per physical
+  Coyote, next to its calibration; its Test button plays the test pulse in
+  that feel);
+- else 50 Hz and 100 %.
+
+The shape is the Coyote 3.0's waveform intensity (100 % = a full, flat wave)
+and the Coyote 2.0's pulse width (100 % = 60 µs); lower feels softer. The
+strength always comes from the script and the calibration, and nudges keep
+their own sharp waveform.
 
 ## Settings
 
@@ -894,6 +927,8 @@ hold the shared e-stim maths and storage.
 | `defaultMapping(channels)` → `{ [channelId]: { target, invert?, min?, max? } }` | the mapping of channels a scene doesn't override; without it DriveFrame devices get the built-in one from *Axis mapping*, self-timed devices start with everything off |
 | `actions()` → `{ id, label, run() }[]` | buttons in the navbar menu and on the device's card (TCode: Home, Motion on/off) |
 | `settingsPanel` (React component, props `{ device }`) | rendered in the device's card on `/toysync` |
+| `setSceneOptions(options)` | DriveFrame devices: the open scene's `options` for the device (undefined without), whenever they change |
+| `sceneOptionsPanel` (React component, props `{ device, options, setOptions }`) | rendered in the device's section of the Interactive tab to edit its per-scene `options` (`setOptions(undefined)` removes them) |
 | `preview` (React component, props `{ device, program }`) | rendered in the device's section of the Interactive tab (`program` is the device's `DeviceProgram` or null) |
 | `testChannel(channelId)` | the Interactive tab's per-channel Test button; without it the button calls `test()` |
 | `forget()` | removing a device on `/toysync`: drop the remembered physical device (called after `disconnect()`, before `dispose()`) |

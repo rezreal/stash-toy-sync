@@ -11,6 +11,9 @@
 //   hardware stops by itself when packets stop is unverified, so silence is
 //   always sent explicitly - also on disconnect(), dispose() and pagehide.
 // - Nothing is output without a valid calibration (except calibration probes).
+// - Pulse frequency and shape not driven by the script come from the fixed
+//   feel (feel.ts): the open scene's options, else the device's own,
+//   stored per physical device like the calibration.
 // - One Coyote per instance: the first instance remembers its device under
 //   the old key ("toysync.<kind>.device"), others under
 //   "toysync.<kind>.device.<instanceId>"; devices other instances hold are
@@ -44,6 +47,7 @@ import {
 } from "./plan.ts";
 import { createTicker, type Ticker, type WorkerCtor } from "./ticker.ts";
 import { driveDefaultMapping, ESTIM_TARGETS } from "../mapping/targets.ts";
+import { loadFeel, readFeelPatch, resolveFeel, saveFeel, sceneFeel, type Feel, type FeelPatch } from "./feel.ts";
 
 export type CoyoteKind = "coyote-v2" | "coyote-v3";
 
@@ -84,6 +88,10 @@ export interface CoyoteDeviceOptions {
   worker?: WorkerCtor | null;
   /** where "pagehide" is listened for; default window; null = nowhere */
   pageEvents?: PageEvents | null;
+  /** the devices page panel (the fixed pulse feel) */
+  settingsPanel?: unknown;
+  /** the scene tab panel (the scene's pulse feel) */
+  sceneOptionsPanel?: unknown;
 }
 
 export interface PageEvents {
@@ -98,6 +106,15 @@ export interface CoyoteDevice extends CalibratableDevice {
   dispose(): void;
   /** the plan of the last packet (for tests and debugging) */
   lastPlan(): Plan | undefined;
+  /** the device's own fixed pulse feel (what it stores; unset fields use the default) */
+  deviceFeel(): FeelPatch;
+  /** stores the device's own fixed pulse feel (per physical device) */
+  setDeviceFeel(feel: FeelPatch): void;
+  /** the fixed pulse feel in use now: the open scene's, else the device's, else the default */
+  feel(): Feel;
+  setSceneOptions(options: Readonly<Record<string, unknown>> | undefined): void;
+  /** listens for feel changes (device or scene); returns an unsubscribe */
+  onFeel(cb: () => void): () => void;
 }
 
 /** the status message after the wheels turned channels down (they stay capped until reconnect) */
@@ -139,6 +156,9 @@ export function createCoyoteDevice(ctx: DriverContext, transport: CoyoteTranspor
   let nudge: { start: number } | undefined;
   let probe: ProbeState | undefined;
   let calCache: { id: string; cal: Calibration | undefined } | undefined;
+  let feelCache: { id: string; feel: FeelPatch } | undefined;
+  let scenePatch: FeelPatch = {};
+  const feelListeners = createListeners<void>();
   let calMessage: string | undefined;
   let streaming = false;
   let lastActiveAt = -Infinity;
@@ -166,8 +186,25 @@ export function createCoyoteDevice(ctx: DriverContext, transport: CoyoteTranspor
     return c && validateCalibration(c, LEVEL_RANGE).length === 0 ? c : undefined;
   }
 
+  function storedFeel(): FeelPatch {
+    const key = id();
+    if (!feelCache || feelCache.id !== key) feelCache = { id: key, feel: loadFeel(kind, key, storage) };
+    return feelCache.feel;
+  }
+
+  const currentFeel = (): Feel => resolveFeel(scenePatch, storedFeel());
+
   function planAt(now: number): Plan {
-    return computePlan({ now, calibration: validCalibration(), frame, test, nudge, probe, speed: speedRange(ctx.settings()) });
+    return computePlan({
+      now,
+      calibration: validCalibration(),
+      frame,
+      test,
+      nudge,
+      probe,
+      speed: speedRange(ctx.settings()),
+      feel: currentFeel(),
+    });
   }
 
   // --- status -----------------------------------------------------------------------
@@ -381,6 +418,26 @@ export function createCoyoteDevice(ctx: DriverContext, transport: CoyoteTranspor
     mappingTargets: () => ESTIM_TARGETS,
     defaultMapping: (channels) => driveDefaultMapping(channels, ctx.settings().axisMap, ESTIM_TARGETS.map((t) => t.id)),
     lastPlan: () => plan,
+    deviceFeel: () => storedFeel(),
+    setDeviceFeel(f) {
+      const key = id();
+      if (!saveFeel(kind, key, f, storage)) {
+        calMessage = "The pulse feel couldn't be stored in this browser; it is used until the page reloads.";
+        emit();
+      }
+      feelCache = { id: key, feel: readFeelPatch(f) };
+      feelListeners.emit();
+    },
+    feel: currentFeel,
+    setSceneOptions(options) {
+      const next = sceneFeel(options);
+      if (JSON.stringify(next) === JSON.stringify(scenePatch)) return;
+      scenePatch = next;
+      feelListeners.emit();
+    },
+    onFeel: (cb) => feelListeners.add(() => cb()),
+    settingsPanel: opts.settingsPanel,
+    sceneOptionsPanel: opts.sceneOptionsPanel,
     forget: () => link.forget(),
     dispose() {
       if (disposed) return;
@@ -395,6 +452,7 @@ export function createCoyoteDevice(ctx: DriverContext, transport: CoyoteTranspor
       offLost();
       offDrain();
       statuses.clear();
+      feelListeners.clear();
     },
   };
 }

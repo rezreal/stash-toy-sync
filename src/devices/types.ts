@@ -19,11 +19,27 @@ export interface DriveFrame {
   intensity: number;
   /** where the power sits between two channels: 0 = all A, 1 = all B, 0.5 = even */
   balance: number;
-  /** pulse speed 0..1 (e-stim frequency; vibrators ignore it) */
-  speed: number;
+  /**
+   * e-stim pulse frequency 0..1 of both channels, from a mapped script
+   * channel (vibrators ignore it). Unset = nothing maps it: the device uses
+   * its own fixed frequency.
+   */
+  speed?: number;
   /** explicit per-channel strengths 0..1 from mapped script axes; when set they replace intensity × balance for that channel */
   a?: number;
   b?: number;
+  /** per-channel pulse frequency 0..1 from mapped script axes; wins over `speed` for that channel */
+  speedA?: number;
+  speedB?: number;
+  /**
+   * e-stim pulse shape 0..1 of both channels (Coyote 3.0: waveform
+   * intensity, 2.0: pulse width), from a mapped script channel. Unset = the
+   * device's own fixed shape.
+   */
+  shape?: number;
+  /** per-channel pulse shape 0..1 from mapped script axes; wins over `shape` for that channel */
+  shapeA?: number;
+  shapeB?: number;
   /**
    * The hook gain (0..1) that intensity, a and b already contain. Informational:
    * never multiply by it again. Lets a driver keep a minimum level from
@@ -109,6 +125,19 @@ export interface ToyDevice {
    * Typed unknown to keep this file free of React types.
    */
   readonly settingsPanel?: unknown;
+  /**
+   * Optional: the scene's options for this device instance (the scene map's
+   * `options`), for devices that get DriveFrames; undefined when the scene
+   * has none or no scene is open. Self-timed devices get them in their
+   * program instead.
+   */
+  setSceneOptions?(options: Readonly<Record<string, unknown>> | undefined): void;
+  /**
+   * Optional: a React component (props: { device, options, setOptions }) on
+   * the scene tab for editing this device's per-scene options (Coyote: fixed
+   * pulse frequency and shape). setOptions(undefined) removes them.
+   */
+  readonly sceneOptionsPanel?: unknown;
   /** Optional: a React component (props: { device, program }) for the scene tab (TCode: 3D preview). */
   readonly preview?: unknown;
   /**

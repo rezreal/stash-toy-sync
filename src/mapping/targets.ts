@@ -2,9 +2,11 @@
 // mapping. Pure.
 //
 // DriveFrame targets are the parts of the frame: intensity, balance, speed,
-// a, b, plus "auto": the channel drives intensity, balance and speed the way
-// the stroke always has (intensity per the mode setting, balance = depth,
-// speed = stroke speed), each only while no other channel is mapped to it.
+// a, b, the e-stim pulse targets (frequency and shape, per channel too),
+// plus "auto": the channel drives intensity and balance the way the stroke
+// always has (intensity per the mode setting, balance = depth), each only
+// while no other channel is mapped to it. The pulse frequency doesn't follow
+// "auto": it stays at the device's fixed value unless a channel drives it.
 //
 // The built-in default keeps the behaviour from before per-scene mappings:
 // the axisMap setting (or its auto-detection) names the embedded axes for
@@ -23,14 +25,28 @@ export const DRIVE_TARGET_IDS: readonly string[] = [AUTO_TARGET, ...AXIS_TARGETS
 /** Lovense and other vibrators: one level */
 export const VIBRATOR_TARGETS: readonly MappingTarget[] = Object.freeze([{ id: "intensity", label: "Vibration", group: "Output" }]);
 
-/** two-channel e-stim (DG-Lab Coyote) */
+/** the e-stim pulse targets beyond the AxisTargets: frequency per channel, and the pulse shape */
+export const PULSE_TARGET_IDS = ["speedA", "speedB", "shape", "shapeA", "shapeB"] as const;
+export type PulseTarget = (typeof PULSE_TARGET_IDS)[number];
+
+/**
+ * Two-channel e-stim (DG-Lab Coyote). Each channel has three things to
+ * drive: strength, pulse frequency and pulse shape, either for both
+ * channels at once or per channel (a per-channel target wins). Frequency
+ * and shape that no channel drives stay at the device's fixed values.
+ */
 export const ESTIM_TARGETS: readonly MappingTarget[] = Object.freeze([
-  { id: AUTO_TARGET, label: "Auto: intensity, balance and frequency", group: "Follow the motion" },
-  { id: "intensity", label: "Intensity", group: "Strength" },
-  { id: "a", label: "Channel A", group: "Strength" },
-  { id: "b", label: "Channel B", group: "Strength" },
-  { id: "balance", label: "Balance A↔B", group: "Shape" },
-  { id: "speed", label: "Pulse frequency", group: "Shape" },
+  { id: AUTO_TARGET, label: "Auto: intensity and balance", group: "Follow the motion" },
+  { id: "intensity", label: "Intensity", group: "Both channels" },
+  { id: "balance", label: "Balance A↔B", group: "Both channels" },
+  { id: "speed", label: "Pulse frequency", group: "Both channels" },
+  { id: "shape", label: "Pulse shape", group: "Both channels" },
+  { id: "a", label: "Channel A strength", group: "Channel A" },
+  { id: "speedA", label: "Channel A pulse frequency", group: "Channel A" },
+  { id: "shapeA", label: "Channel A pulse shape", group: "Channel A" },
+  { id: "b", label: "Channel B strength", group: "Channel B" },
+  { id: "speedB", label: "Channel B pulse frequency", group: "Channel B" },
+  { id: "shapeB", label: "Channel B pulse shape", group: "Channel B" },
 ]);
 
 /** which channel feeds which target under the axisMap setting (or auto-detection); "auto" = the stroke */

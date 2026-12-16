@@ -38,10 +38,10 @@ describe("scene tab view", () => {
 
   it("labels targets, channels and mappings", () => {
     assert.equal(targetLabel("off", ESTIM_TARGETS), "Off");
-    assert.equal(targetLabel("a", ESTIM_TARGETS), "Channel A");
+    assert.equal(targetLabel("a", ESTIM_TARGETS), "Channel A strength");
     assert.equal(targetLabel("L9", ESTIM_TARGETS), "L9 (unknown)");
     assert.equal(channelLabel("stroke"), "stroke (main)");
-    assert.equal(mappingSummary({ target: "a", invert: true, min: 10, max: 90 }, ESTIM_TARGETS), "Channel A, inverted, 10–90");
+    assert.equal(mappingSummary({ target: "a", invert: true, min: 10, max: 90 }, ESTIM_TARGETS), "Channel A strength, inverted, 10–90");
     assert.equal(mappingSummary({ target: "off" }, ESTIM_TARGETS), "off");
     assert.match(sourceText("tcode", true), /tcode_map.*Unsaved/);
   });

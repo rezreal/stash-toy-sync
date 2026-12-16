@@ -110,19 +110,34 @@ describe("frames from a mapping", () => {
     assert.ok(Math.abs(applyChannelMapping(0, { min: 80, max: 20 }) - 0.8) < 1e-9, "a reversed window flips");
   });
 
-  it("auto follows the stroke for intensity, balance and speed unless mapped", () => {
+  it("auto follows the stroke for intensity and balance unless mapped, never the pulse frequency", () => {
     const stroke = { intensity: 0.7, balance: 0.3, speed: 0.9 };
     const f = buildFrame({ stroke: { target: "auto" } }, src(stroke), 0, 1);
-    assert.deepEqual(f, { intensity: 0.7, balance: 0.3, speed: 0.9, gain: 1 });
+    assert.deepEqual(f, { intensity: 0.7, balance: 0.3, gain: 1 });
     const g = buildFrame({ stroke: { target: "auto" }, alpha: { target: "balance" }, e1: { target: "a" } }, src(stroke), 0, 1);
-    assert.deepEqual(g, { intensity: 0.7, balance: 0.25, speed: 0.9, gain: 1, a: 0.6 });
+    assert.deepEqual(g, { intensity: 0.7, balance: 0.25, gain: 1, a: 0.6 });
+  });
+
+  it("sets pulse frequency and shape only where a channel drives them, per channel too", () => {
+    const stroke = { intensity: 0.7, balance: 0.3, speed: 0.9 };
+    const f = buildFrame(
+      { stroke: { target: "speedA" }, freq: { target: "speed" }, vol: { target: "shapeB" }, alpha: { target: "shape", invert: true } },
+      src(stroke),
+      0,
+      0.5,
+    );
+    // the stroke gives its speed to frequency targets; gain never touches frequency or shape
+    assert.deepEqual(f, { intensity: 0, balance: 0.5, gain: 0.5, speed: 0.1, speedA: 0.9, shape: 0.75, shapeB: 0.4 });
+    const g = buildFrame({ stroke: { target: "shapeA" }, gone: { target: "speedB" } }, src(stroke), 0, 1);
+    assert.equal(g.shapeA, 0.7, "the stroke gives its intensity to shape targets");
+    assert.equal(g.speedB, 0, "a channel outside its actions is 0");
   });
 
   it("without auto, unmapped parts are neutral; intensity falls back to max(a, b)", () => {
     const f = buildFrame({ e1: { target: "a" }, e2: { target: "b" } }, src(), 0, 1);
-    assert.deepEqual(f, { intensity: 0.8, balance: 0.5, speed: 0, gain: 1, a: 0.6, b: 0.8 });
+    assert.deepEqual(f, { intensity: 0.8, balance: 0.5, gain: 1, a: 0.6, b: 0.8 });
     const s = buildFrame({ stroke: { target: "intensity", max: 50 } }, src({ intensity: 1, balance: 0.2, speed: 1 }), 0, 1);
-    assert.deepEqual(s, { intensity: 0.5, balance: 0.5, speed: 0, gain: 1 });
+    assert.deepEqual(s, { intensity: 0.5, balance: 0.5, gain: 1 });
   });
 
   it("applies pulses and gain to intensity, a and b only", () => {

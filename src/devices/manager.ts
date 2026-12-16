@@ -23,6 +23,8 @@
 //   scene's program when a scene with a script opens, when its mapping /
 //   options change (live edits included), and setProgram(null) when it
 //   closes or has no script. Unchanged programs aren't sent again.
+//   DriveFrame devices with setSceneOptions() get the program's options the
+//   same way (undefined without one).
 // - Removing an instance disconnects it (which outputs 0), makes the driver
 //   forget its remembered device, disposes it and frees its claims.
 // - setHeld(true) takes the program away from every self-timed device (they
@@ -284,6 +286,11 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
     slot.sentKey = sendKey;
     const send = held ? null : slot.program;
     if (isSelfTimed(d)) safely(`${id} setProgram`, () => (d as SelfTimedDevice).setProgram(send));
+    else if (typeof d.setSceneOptions === "function") {
+      // DriveFrame devices get only the options (their frames come from the engine)
+      const options = slot.program?.options;
+      safely(`${id} setSceneOptions`, () => d.setSceneOptions!(options));
+    }
   }
 
   function statuses(): DeviceEntry[] {

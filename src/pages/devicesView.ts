@@ -45,7 +45,7 @@ export interface MappingRow {
 const TARGET_LABELS: Record<AxisTarget, string> = {
   intensity: "Intensity",
   balance: "Balance (A ↔ B)",
-  speed: "Speed (e-stim frequency)",
+  speed: "E-stim pulse frequency",
   a: "Channel A",
   b: "Channel B",
 };
@@ -71,7 +71,7 @@ export function mappingRows(m: EffectiveMapping, mode: Mode): MappingRow[] {
             ? "strongest of channel A / B"
             : target === "balance"
               ? "— (even, 0.5)"
-              : "— (slowest)";
+              : "— (the device's fixed frequency)";
     } else if (src === "stroke") {
       source = strokeSource(target, mode);
     } else {

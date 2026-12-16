@@ -60,7 +60,8 @@ export function v3Wave(ch: ChannelPlan, target: number, upper: number): V3Wave {
   if (target <= 0 || !ch.slots.some((s) => s > 0)) return SILENT_V3_WAVE;
   const scale = upper > target ? target / upper : 1;
   const f = frequencyByte(ch.periodMs);
-  return { freq: [f, f, f, f], intensity: ch.slots.map((s) => Math.round(s * scale)) };
+  const shape = ch.shape >= 0 && ch.shape <= 1 ? ch.shape : 1;
+  return { freq: [f, f, f, f], intensity: ch.slots.map((s) => Math.round(s * scale * shape)) };
 }
 
 export interface V3Transport extends CoyoteTransport {

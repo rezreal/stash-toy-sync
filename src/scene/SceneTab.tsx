@@ -334,11 +334,17 @@ function DeviceSection(props: { rt: Runtime; entry: DeviceEntry; channels: reado
       )}
       {kind !== "lovense" && !selfTimed && eff && Object.values(eff).some((m) => m.target === "auto") && (
         <p className="toysync-muted toysync-small">
-          “Auto” drives intensity, balance and pulse frequency from that channel's motion, each only while no other
-          channel is mapped to it.
+          “Auto” drives intensity and balance from that channel's motion, each only while no other channel is mapped
+          to it.
         </p>
       )}
-      {options && Object.keys(options).length > 0 && (
+      {device.sceneOptionsPanel !== undefined &&
+        renderDriverComponent(
+          device.sceneOptionsPanel,
+          { device, options, setOptions: (o: Record<string, unknown> | undefined) => rt.sceneMaps.setOptions(instanceId, o) },
+          `${label} scene options`,
+        )}
+      {device.sceneOptionsPanel === undefined && options && Object.keys(options).length > 0 && (
         <dl className="toysync-settings">
           {Object.entries(options).map(([k, v]) => (
             <div key={k} className="toysync-settings-row">

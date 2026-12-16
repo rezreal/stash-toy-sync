@@ -6,10 +6,17 @@
 // engine's frame. Every level is a device level 0..200; a calibrated channel
 // never gets more than its hardMax (probes may go up to 200: they are how
 // hardMax gets found). Each channel carries four 25 ms slots of pulse
-// intensity (0..100), so the nudge pattern keeps its shape inside a packet.
+// intensity (0..100), so the nudge pattern keeps its shape inside a packet,
+// and a pulse shape 0..1 they are output with.
+//
+// Pulse frequency and shape while driving: per channel the script channel
+// mapped to it, else the fixed feel (feel.ts: the scene's, else the
+// device's). Probes and nudges keep their own fixed waveforms; the test
+// pulse uses the fixed feel.
 import { levelFor } from "../devices/calibration.ts";
 import type { Calibration, ChannelCalibration, DriveFrame } from "../devices/types.ts";
 import type { Settings } from "../sync/settings.ts";
+import { DEFAULT_FEEL, type Feel } from "./feel.ts";
 
 export type Channel = "a" | "b";
 export const CHANNELS: readonly Channel[] = ["a", "b"];
@@ -114,11 +121,13 @@ export interface ChannelPlan {
   periodMs: number;
   /** the sharp nudge waveform (else feel-good) */
   sharp: boolean;
-  /** pulse intensity 0..100 per 25 ms slot */
+  /** pulse intensity 0..100 per 25 ms slot (the on / off pattern) */
   slots: number[];
+  /** the pulse shape 0..1 the slots are output with (V3: waveform intensity, V2: pulse width); 1 = full */
+  shape: number;
 }
 
-export const SILENT_CHANNEL: ChannelPlan = Object.freeze({ level: 0, periodMs: 1000 / TEST_HZ, sharp: false, slots: [0, 0, 0, 0] }) as ChannelPlan;
+export const SILENT_CHANNEL: ChannelPlan = Object.freeze({ level: 0, periodMs: 1000 / TEST_HZ, sharp: false, slots: [0, 0, 0, 0], shape: 1 }) as ChannelPlan;
 
 export type PlanSource = "idle" | "drive" | "test" | "nudge" | "probe";
 
@@ -150,7 +159,10 @@ export interface PlanInput {
   test?: { start: number } | undefined;
   nudge?: { start: number } | undefined;
   probe?: ProbeState | undefined;
+  /** the range a script channel's frequency 0..1 spans */
   speed: SpeedRange;
+  /** the fixed frequency and shape per channel, used where no script channel drives them; default DEFAULT_FEEL */
+  feel?: Feel;
 }
 
 export const frameLive = (f: PlanInput["frame"], now: number): boolean => !!f && now - f.at <= WATCHDOG_MS;
@@ -160,9 +172,23 @@ export const probeLive = (p: PlanInput["probe"], now: number): boolean => !!p &&
 
 const period = (hz: number) => Math.round(1000 / hz);
 
-function on(level: number, hz: number, sharp: boolean, slots = [100, 100, 100, 100]): ChannelPlan {
+function on(level: number, hz: number, sharp: boolean, slots = [100, 100, 100, 100], shape = 1): ChannelPlan {
   if (level <= 0) return SILENT_CHANNEL;
-  return { level, periodMs: period(hz), sharp, slots };
+  return { level, periodMs: period(hz), sharp, slots, shape: clamp01(shape) };
+}
+
+/**
+ * Pulse frequency (Hz) and shape (0..1) of one channel for a frame: the
+ * channel's own script value, else the both-channels one, else the fixed
+ * feel. A script frequency 0..1 spans `range`.
+ */
+export function pulseFor(frame: DriveFrame, c: Channel, range: SpeedRange, feel: Feel): { hz: number; shape: number } {
+  const speed = c === "a" ? (frame.speedA ?? frame.speed) : (frame.speedB ?? frame.speed);
+  const shape = c === "a" ? (frame.shapeA ?? frame.shape) : (frame.shapeB ?? frame.shape);
+  return {
+    hz: speed !== undefined ? speedHz(speed, range) : feel[c].hz,
+    shape: shape !== undefined ? clamp01(shape) : feel[c].shape / 100,
+  };
 }
 
 function cap(level: number, ch: ChannelCalibration): number {
@@ -208,9 +234,11 @@ export function computePlan(input: PlanInput): Plan {
 
   const t = input.test;
   if (t && testLive(t, now)) {
+    // the test pulse has the fixed feel, so it can be tried out
+    const feel = input.feel ?? DEFAULT_FEEL;
     const ch = (c: Channel) => {
       const k = chCal(c);
-      return k ? on(testLevel(k), TEST_HZ, false) : SILENT_CHANNEL;
+      return k ? on(testLevel(k), feel[c].hz, false, undefined, feel[c].shape / 100) : SILENT_CHANNEL;
     };
     return { a: ch("a"), b: ch("b"), source: "test", active: true, limits };
   }
@@ -218,10 +246,12 @@ export function computePlan(input: PlanInput): Plan {
   const f = input.frame;
   if (f && frameLive(f, now)) {
     const split = channelSplit(f.frame);
-    const hz = speedHz(f.frame.speed, input.speed);
+    const feel = input.feel ?? DEFAULT_FEEL;
     const ch = (c: Channel) => {
       const k = chCal(c);
-      return k ? on(levelFor(split[c], k), hz, false) : SILENT_CHANNEL;
+      if (!k) return SILENT_CHANNEL;
+      const p = pulseFor(f.frame, c, input.speed, feel);
+      return on(levelFor(split[c], k), p.hz, false, undefined, p.shape);
     };
     const a = ch("a");
     const b = ch("b");

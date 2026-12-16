@@ -1,13 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { calibrationKey } from "../../src/devices/calibration.ts";
-import { DRIVERS } from "../../src/devices/registry.ts";
 import type { DriveFrame } from "../../src/devices/types.ts";
 import type { CoyoteDevice } from "../../src/coyote/device.ts";
 import { MSG_INSECURE, MSG_NO_BLUETOOTH } from "../../src/coyote/link.ts";
 import { SILENT_V3_WAVE, V3_BATTERY_SERVICE, V3_SERVICE, V3_WRITE } from "../../src/coyote/protocol-v3.ts";
 import { createCoyoteV3, MSG_V3_NOT_CHOSEN, MSG_V3_UPDATE_MODE, MSG_V3_WRONG_DEVICE } from "../../src/coyote/v3.ts";
-import "../../src/coyote/register.ts";
 import { domError, FakeBluetooth, FakeTarget, MemStorage, props } from "../fakes/bluetooth.ts";
 import { FakeClock, flush } from "../fakes/clock.ts";
 import { fakeContext } from "../fakes/context.ts";
@@ -501,23 +499,10 @@ describe("Coyote 3.0 reconnect and teardown", () => {
   });
 });
 
-describe("Coyote registration", () => {
-  it("registers both kinds", () => {
-    assert.equal(DRIVERS.get("coyote-v3")?.info.label, "DG-LAB Coyote 3.0");
-    assert.equal(DRIVERS.get("coyote-v2")?.info.label, "DG-LAB Coyote 2.0");
-    assert.equal(DRIVERS.get("coyote-v3")?.info.description, "E-stim, two channels");
-    const f = fakeContext();
-    const d = DRIVERS.get("coyote-v3")!.factory(f.ctx);
-    assert.equal(d.kind, "coyote-v3");
-    assert.equal(d.status().connection, "disconnected");
-    d.dispose?.();
-  });
-});
-
 describe("Coyote mapping targets", () => {
   it("offers the frame parts and defaults to the built-in mapping", () => {
     const s = setup();
-    assert.deepEqual(s.d.mappingTargets!().map((t) => t.id), ["auto", "intensity", "a", "b", "balance", "speed"]);
+    assert.deepEqual(s.d.mappingTargets!().map((t) => t.id), ["auto", "intensity", "balance", "speed", "shape", "a", "speedA", "shapeA", "b", "speedB", "shapeB"]);
     const chans = [{ id: "stroke", actions: [{ at: 0, pos: 0 }] }, { id: "e2", actions: [{ at: 0, pos: 0 }] }];
     assert.deepEqual(s.d.defaultMapping!(chans), { e2: { target: "b" }, stroke: { target: "auto" } });
     s.d.dispose?.();

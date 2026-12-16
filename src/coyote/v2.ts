@@ -61,7 +61,11 @@ export function v2Wave(ch: ChannelPlan, target: number): V2Wave {
   if (target <= 0) return SILENT_WAVE;
   const onSlots = ch.slots.filter((s) => s > 0).length;
   if (onSlots * 2 < ch.slots.length) return SILENT_WAVE;
-  return waveForPeriod(ch.periodMs, ch.sharp ? Z_SHARP : Z_SOFT);
+  if (ch.sharp) return waveForPeriod(ch.periodMs, Z_SHARP);
+  // the shape narrows the feel-good pulse width: 1 = Z_SOFT (60 µs), 0 = none
+  const shape = ch.shape >= 0 && ch.shape <= 1 ? ch.shape : 1;
+  const z = Math.round(Z_SOFT * shape);
+  return z <= 0 ? SILENT_WAVE : waveForPeriod(ch.periodMs, z);
 }
 
 export interface V2Transport extends CoyoteTransport {

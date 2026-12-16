@@ -26,7 +26,10 @@ function setup(settings: Partial<Settings> = {}, gain = 1) {
     assert.ok(f, "a frame while playing");
     return f;
   };
-  return { clock, engine, play, setGain: (v: number) => (g = v) };
+  /** a second device that maps the stroke to the pulse frequency ("auto" no longer drives it) */
+  const strokeToSpeed = () => engine.setDeviceMappings(new Map([["freq", { stroke: { target: "speed" } }]]));
+  const speed = () => engine.frameFor("freq")?.speed;
+  return { clock, engine, play, setGain: (v: number) => (g = v), strokeToSpeed, speed };
 }
 
 /** 0 -> 100 -> 0 every second (200 units/s) */
@@ -60,26 +63,32 @@ describe("stroke-only frames", () => {
     close(f.intensity, 0.25, 1e-9);
   });
 
-  it("speed = stroke speed / speedFull, in speed and position mode", () => {
+  it("the stroke mapped to speed gives stroke speed / speedFull, in speed and position mode", () => {
     const t = setup();
     t.engine.setScript(steady());
+    t.strokeToSpeed();
     const f = t.play(10, 1000);
     // 200 u/s over 300
-    close(f.speed, 0.667);
+    close(t.speed(), 0.667);
     close(f.intensity, 0.667);
+    assert.equal(f.speed, undefined, "auto doesn't drive the pulse frequency");
     const p = setup({ mode: "position", speedFull: 400 });
     p.engine.setScript(steady());
-    close(p.play(10, 1000).speed, 0.5);
+    p.strokeToSpeed();
+    p.play(10, 1000);
+    close(p.speed(), 0.5);
   });
 
   it("speed follows quickly, intensity is smoothed more", () => {
     const t = setup();
     t.engine.setScript(steady());
+    t.strokeToSpeed();
     const first = t.engine.tick({ playing: true, timeSec: 10 })!;
-    assert.equal(first.speed, 0, "both start from 0");
+    assert.equal(t.speed(), 0, "both start from 0");
+    assert.equal(first.intensity, 0);
     t.clock.advance(100);
     const f = t.engine.tick({ playing: true, timeSec: 10.1 })!;
-    assert.ok(f.speed > f.intensity, `speed ${f.speed} intensity ${f.intensity}`);
+    assert.ok(t.speed()! > f.intensity, `speed ${t.speed()} intensity ${f.intensity}`);
   });
 
   it("has no a / b without mapped axes", () => {
@@ -163,7 +172,7 @@ describe("multi-axis frames", () => {
     close(f.b, 0.5, 1e-9);
     close(f.intensity, 0.5, 1e-9);
     assert.equal(f.balance, 0.5);
-    assert.equal(f.speed, 0);
+    assert.equal(f.speed, undefined);
     assert.equal(t.engine.mapping()!.stroke, false);
   });
 
