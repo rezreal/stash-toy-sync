@@ -19,9 +19,9 @@ export function connectionText(s: DeviceStatus): string {
   }
 }
 
-/** the device instances grouped by kind, in `kinds` order (a kind without instances keeps an empty group) */
+/** the devices the user added, grouped by kind in `kinds` order (kinds without one are left out) */
 export function instanceGroups(kinds: readonly DeviceKind[], entries: readonly DeviceEntry[]): { kind: DeviceKind; entries: DeviceEntry[] }[] {
-  return kinds.map((kind) => ({ kind, entries: entries.filter((e) => e.kind === kind) }));
+  return kinds.map((kind) => ({ kind, entries: entries.filter((e) => e.kind === kind && e.added) })).filter((g) => g.entries.length > 0);
 }
 
 function channelText(ch: ChannelCalibration): string {

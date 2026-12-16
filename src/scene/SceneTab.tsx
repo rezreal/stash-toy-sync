@@ -120,7 +120,7 @@ export function SceneTab(props: { scene?: StashScene }) {
               <span className="toysync-muted toysync-small">how far the video slows down near the edge while release is denied</span>
             </div>
           </section>
-          {entries.map((e) => (
+          {entries.filter((e) => e.added).map((e) => (
             <DeviceSection key={e.instanceId} rt={rt} entry={e} channels={channels} st={st} />
           ))}
           <SaveBar rt={rt} st={st} />

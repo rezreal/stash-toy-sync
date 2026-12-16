@@ -10,7 +10,10 @@
 //   toysync.instances); add, rename and remove persist it.
 // - Everything is addressed by instance id; the first instance of a kind has
 //   the kind as its id, so connect("lovense") and device("coyote-v3") keep
-//   working. The first instance can't be removed.
+//   working. Every kind always has its first instance, but only the instances
+//   the user added (instances.ts: added) are shown; an instance becomes added
+//   by addInstance() or when it connects. Removing a first instance only hides
+//   it again.
 // - connect(id) must run in a user gesture the first time: it is the
 //   driver's Bluetooth / serial picker. resumeAll() reconnects devices granted
 //   on an earlier visit without a picker.
@@ -77,6 +80,8 @@ export interface DeviceEntry {
   kind: DeviceKind;
   /** the physical device id (ToyDevice.id) */
   id: string;
+  /** the user added it (or it connected once): the menus and pages show only these */
+  added: boolean;
   status: DeviceStatus;
 }
 
@@ -120,12 +125,19 @@ export interface DeviceManager {
   instanceOf(device: ToyDevice): DeviceInstance | undefined;
   /** adds another instance of a registered kind (default name "<label> N"); undefined when it can't */
   addInstance(kind: DeviceKind, name?: string): DeviceInstance | undefined;
+  /**
+   * Adds a device of a registered kind for the user: the kind's first
+   * instance when it isn't added yet, else another instance; undefined when
+   * it can't.
+   */
+  addDevice(kind: DeviceKind): DeviceInstance | undefined;
   /** renames an instance (an empty name restores the default); false when unknown */
   renameInstance(instanceId: string, name: string): boolean;
   /**
    * Removes an instance: disconnects it (0 first), forgets its remembered
    * device, disposes it and frees its claims. The first instance of a kind
-   * can't be removed (false).
+   * stays (its id keeps working) but is no longer added, under its default
+   * name. False when unknown.
    */
   removeInstance(instanceId: string): boolean;
   /** user gesture -> that driver's picker (or reuse); never rejects. A kind names its first instance. */
@@ -241,7 +253,7 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
   /** the first instance of every registered kind exists (kinds may register late) */
   function ensureFirsts(): void {
     for (const kind of registry.kinds()) {
-      if (!list.some((i) => i.instanceId === kind)) list.push({ instanceId: kind, kind, name: labelOf(kind) });
+      if (!list.some((i) => i.instanceId === kind)) list.push({ instanceId: kind, kind, name: labelOf(kind), added: false });
     }
   }
 
@@ -298,13 +310,22 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
     for (const inst of visible()) {
       const slot = slots.get(inst.instanceId);
       if (!slot) continue;
-      out.push({ instanceId: inst.instanceId, name: inst.name, kind: inst.kind, id: slot.device.id, status: slot.device.status() });
+      out.push({ instanceId: inst.instanceId, name: inst.name, kind: inst.kind, id: slot.device.id, added: inst.added, status: slot.device.status() });
     }
     return out;
   }
 
   function changed(): void {
     listeners.emit(statuses());
+  }
+
+  /** marks an instance added (saved); true when it wasn't */
+  function markAdded(id: string): boolean {
+    const inst = list.find((i) => i.instanceId === id);
+    if (!inst || inst.added) return false;
+    list = list.map((i) => (i.instanceId === id ? { ...i, added: true } : i));
+    save();
+    return true;
   }
 
   function clearRetry(slot: Slot): void {
@@ -365,6 +386,8 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
         slot.wanted = true;
         slot.attempt = 0;
         clearRetry(slot);
+        // a device that connects is one the user has
+        if (alive(slot)) markAdded(id);
       } else if (s.connection !== "connecting") {
         maybeRetry(slot);
       }
@@ -415,11 +438,19 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
       ensureFirsts();
       const id = nextInstanceId(list, kind);
       if (!id) return undefined;
-      const inst: DeviceInstance = { instanceId: id, kind, name: cleanName(name) ?? defaultInstanceName(labelOf(kind), ordinalOf(id)) };
+      const inst: DeviceInstance = { instanceId: id, kind, name: cleanName(name) ?? defaultInstanceName(labelOf(kind), ordinalOf(id)), added: true };
       list = sortInstances([...list, inst], registry.kinds());
       save();
       if (!slotFor(id)) changed();
       return { ...inst };
+    },
+    addDevice(kind) {
+      if (disposed || !registry.get(kind)) return undefined;
+      ensureFirsts();
+      if (!markAdded(kind)) return this.addInstance(kind);
+      slotFor(kind);
+      changed();
+      return { ...list.find((i) => i.instanceId === kind)! };
     },
     renameInstance(id, name) {
       const inst = findInstance(id);
@@ -433,7 +464,8 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
     },
     removeInstance(id) {
       const inst = findInstance(id);
-      if (!inst || id === instanceIdFor(inst.kind, 1)) return false;
+      if (!inst) return false;
+      const first = id === instanceIdFor(inst.kind, 1);
       const slot = slots.get(id);
       if (slot) {
         slot.wanted = false;
@@ -446,7 +478,9 @@ export function createDeviceManager(opts: DeviceManagerOptions): DeviceManager {
         safely(`${id} dispose`, () => slot.device.dispose?.());
       }
       claims.releaseAll(id);
-      list = list.filter((i) => i.instanceId !== id);
+      list = first
+        ? list.map((i) => (i.instanceId === id ? { ...i, name: labelOf(i.kind), added: false } : i))
+        : list.filter((i) => i.instanceId !== id);
       save();
       changed();
       return true;

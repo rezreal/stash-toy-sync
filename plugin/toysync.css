@@ -691,7 +691,10 @@
   border-radius: 0.25rem;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
   font-size: 0.875rem;
+  max-height: calc(100vh - 4rem);
   max-width: calc(100vw - 1rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.5rem 0.75rem;
   position: absolute;
   right: 0;
@@ -703,6 +706,10 @@
 .toysync-nav-title {
   font-weight: 600;
   margin-bottom: 0.25rem;
+}
+
+.toysync-nav-empty {
+  margin-bottom: 0.5rem;
 }
 
 .toysync-nav-devices {
@@ -728,4 +735,8 @@
   .toysync-nav-dot-live {
     animation: none;
   }
+}
+
+.toysync-add-device {
+  margin: 0.5rem 0;
 }

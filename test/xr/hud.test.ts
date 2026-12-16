@@ -27,7 +27,7 @@ import { FakeClock } from "../fakes/clock.ts";
 import { FakeCanvasContext, FakeStashXR } from "../fakes/xr.ts";
 
 function entry(instanceId: string, status: DeviceStatus, name = instanceId): DeviceEntry {
-  return { instanceId, name, kind: "lovense", id: `${instanceId}-1`, status };
+  return { instanceId, name, kind: "lovense", id: `${instanceId}-1`, added: true, status };
 }
 
 function edging(p: Partial<EdgingStatus> = {}): EdgingStatus {

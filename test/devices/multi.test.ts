@@ -62,8 +62,8 @@ describe("device instances in the manager", () => {
   it("starts with one instance per registered kind; the first keeps the kind as its id", () => {
     const t = setup();
     assert.deepEqual(t.manager.instances(), [
-      { instanceId: "lovense", kind: "lovense", name: "Lovense" },
-      { instanceId: "coyote-v3", kind: "coyote-v3", name: "Coyote" },
+      { instanceId: "lovense", kind: "lovense", name: "Lovense", added: false },
+      { instanceId: "coyote-v3", kind: "coyote-v3", name: "Coyote", added: false },
     ]);
     assert.equal(t.made.length, 1);
     assert.deepEqual(t.made[0]!.ctx.instance.id, "coyote-v3");
@@ -78,9 +78,9 @@ describe("device instances in the manager", () => {
     const seen: string[][] = [];
     t.manager.onChange((es) => seen.push(es.map((e) => e.instanceId)));
     const two = t.manager.addInstance("coyote-v3")!;
-    assert.deepEqual(two, { instanceId: "coyote-v3:2", kind: "coyote-v3", name: "Coyote 2" });
+    assert.deepEqual(two, { instanceId: "coyote-v3:2", kind: "coyote-v3", name: "Coyote 2", added: true });
     const three = t.manager.addInstance("coyote-v3", "  Right  ")!;
-    assert.deepEqual(three, { instanceId: "coyote-v3:3", kind: "coyote-v3", name: "Right" });
+    assert.deepEqual(three, { instanceId: "coyote-v3:3", kind: "coyote-v3", name: "Right", added: true });
     assert.equal(t.manager.addInstance("tcode"), undefined, "unregistered kind");
     assert.deepEqual(seen.at(-1), ["lovense", "coyote-v3", "coyote-v3:2", "coyote-v3:3"]);
     assert.equal(t.made.length, 3);
@@ -113,13 +113,39 @@ describe("device instances in the manager", () => {
     assert.match(t.storage.getItem(INSTANCES_KEY)!, /"Coyote 2"/);
   });
 
-  it("removes an extra instance: 0 / disconnect, forget, dispose, claims freed; never the first", async () => {
+  it("adds the user's devices: the kind's first instance, then further ones; connecting adds too", async () => {
+    const t = setup();
+    const added = () => t.manager.statuses().filter((e) => e.added).map((e) => e.instanceId);
+    assert.deepEqual(added(), []);
+    assert.deepEqual(t.manager.addDevice("coyote-v3"), { instanceId: "coyote-v3", kind: "coyote-v3", name: "Coyote", added: true });
+    assert.equal(t.manager.addDevice("coyote-v3")!.instanceId, "coyote-v3:2");
+    assert.equal(t.manager.addDevice("tcode"), undefined, "unregistered kind");
+    assert.deepEqual(added(), ["coyote-v3", "coyote-v3:2"]);
+    // a device that connects (e.g. resumed from an earlier visit) is added
+    await t.manager.connect("lovense");
+    assert.deepEqual(added(), ["lovense", "coyote-v3", "coyote-v3:2"]);
+    assert.match(t.storage.getItem(INSTANCES_KEY)!, /"instanceId":"lovense","kind":"lovense","name":"Lovense","added":true/);
+  });
+
+  it("removing a first instance hides it: disconnected and forgotten, its id still works", async () => {
+    const t = setup();
+    t.manager.addDevice("coyote-v3");
+    t.manager.renameInstance("coyote-v3", "Left");
+    const one = t.dev("coyote-v3");
+    await t.manager.connect("coyote-v3");
+    assert.equal(t.manager.removeInstance("coyote-v3"), true);
+    assert.deepEqual(one.calls, ["connect", "disconnect", "forget", "dispose"]);
+    assert.deepEqual(t.manager.instance("coyote-v3"), { instanceId: "coyote-v3", kind: "coyote-v3", name: "Coyote", added: false });
+    assert.notEqual(t.manager.device("coyote-v3"), one, "a fresh device on next use");
+    assert.equal(t.manager.statuses().find((e) => e.instanceId === "coyote-v3")?.added, false);
+  });
+
+  it("removes an extra instance: 0 / disconnect, forget, dispose, claims freed", async () => {
     const t = setup();
     t.manager.addInstance("coyote-v3");
     const two = t.dev("coyote-v3:2");
     await t.manager.connect("coyote-v3:2");
     two.ctx.claims.claim("BT-2", "coyote-v3:2");
-    assert.equal(t.manager.removeInstance("coyote-v3"), false, "the first stays");
     assert.equal(t.manager.removeInstance("coyote-v3:2"), true);
     assert.deepEqual(two.calls, ["connect", "disconnect", "forget", "dispose"]);
     assert.equal(two.ctx.claims.isClaimed("BT-2"), false);

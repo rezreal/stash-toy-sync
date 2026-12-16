@@ -260,7 +260,7 @@ describe("edging settings", () => {
 });
 
 describe("low batteries", () => {
-  const entry = (name: string, status: ToySyncStatus["devices"][number]["status"]) => ({ instanceId: name, name, kind: "civet" as const, id: name, status });
+  const entry = (name: string, status: ToySyncStatus["devices"][number]["status"]) => ({ instanceId: name, name, kind: "civet" as const, id: name, added: true, status });
   it("are pointed out for connected devices, sensors and toys alike", () => {
     const entries = [
       entry("Civet", { connection: "connected", battery: 12, sensor: { pressure: 1 } }),

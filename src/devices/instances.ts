@@ -1,7 +1,7 @@
 // The device instances of this browser: which devices of each kind the user
 // has (two Coyotes, two Lovense vibrators, …), their ids and nicknames. Kept
 // per browser, because the hardware is per machine: localStorage
-// "toysync.instances", a JSON array of { instanceId, kind, name }. Pure apart
+// "toysync.instances", a JSON array of { instanceId, kind, name, added }. Pure apart
 // from the injectable storage.
 //
 // - The first instance of a kind has the kind as its id ("coyote-v3"), so
@@ -11,9 +11,14 @@
 //   portable between browsers.
 // - name: the user's nickname; by default the driver's label for the first
 //   ("DG-LAB Coyote 3.0") and "<label> 2", "<label> 3", … for the others.
-// - Every registered kind always has its first instance (the default list is
-//   one instance per registered kind: the behaviour from before instances).
+// - Every registered kind always has its first instance internally (ids,
+//   connect("lovense") and remembered devices keep working), but only
+//   instances the user added (added: true) are shown in the menus and pages.
+//   An instance becomes added when the user adds it or when it connects; the
+//   user can remove any instance again (a first one is only hidden).
 //   Entries of kinds this build doesn't register are kept as they are.
+// - Lists stored before "added" existed count their extra instances and the
+//   renamed first ones as added; the others show up again once they connect.
 import type { StorageLike } from "./calibration.ts";
 import type { DeviceKind } from "./types.ts";
 
@@ -29,6 +34,8 @@ export interface DeviceInstance {
   kind: DeviceKind;
   /** the user's nickname */
   name: string;
+  /** the user added it (or it connected once): shown in the menus and pages */
+  added: boolean;
 }
 
 /** what a driver learns about the instance it drives (see DriverContext) */
@@ -105,6 +112,8 @@ export function sortInstances(list: readonly DeviceInstance[], kinds: readonly s
 export function normalizeInstances(raw: unknown, kinds: readonly DeviceKind[], labelOf: (kind: DeviceKind) => string): DeviceInstance[] {
   const out: DeviceInstance[] = [];
   const seen = new Set<string>();
+  // a list from before "added": no entry says it
+  const legacy = Array.isArray(raw) && !raw.some((e) => e && typeof e === "object" && typeof (e as Record<string, unknown>).added === "boolean");
   if (Array.isArray(raw)) {
     for (const e of raw) {
       if (!e || typeof e !== "object") continue;
@@ -115,13 +124,16 @@ export function normalizeInstances(raw: unknown, kinds: readonly DeviceKind[], l
       if (o.kind !== undefined && o.kind !== parsed.kind) continue;
       const kind = parsed.kind as DeviceKind;
       seen.add(id);
-      out.push({ instanceId: id, kind, name: cleanName(o.name) ?? defaultInstanceName(labelOf(kind), parsed.ordinal) });
+      const fallback = defaultInstanceName(labelOf(kind), parsed.ordinal);
+      const name = cleanName(o.name) ?? fallback;
+      const added = legacy ? parsed.ordinal > 1 || name !== fallback : o.added === true;
+      out.push({ instanceId: id, kind, name, added });
     }
   }
   for (const kind of kinds) {
     if (!seen.has(kind)) {
       seen.add(kind);
-      out.push({ instanceId: kind, kind, name: labelOf(kind) });
+      out.push({ instanceId: kind, kind, name: labelOf(kind), added: false });
     }
   }
   return sortInstances(out, kinds);
@@ -155,7 +167,7 @@ export function loadInstances(
 export function saveInstances(list: readonly DeviceInstance[], storage: StorageLike | undefined = defaultStorage()): boolean {
   try {
     if (!storage) return false;
-    storage.setItem(INSTANCES_KEY, JSON.stringify(list.map((i) => ({ instanceId: i.instanceId, kind: i.kind, name: i.name }))));
+    storage.setItem(INSTANCES_KEY, JSON.stringify(list.map((i) => ({ instanceId: i.instanceId, kind: i.kind, name: i.name, added: i.added }))));
     return true;
   } catch {
     return false;

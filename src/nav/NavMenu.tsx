@@ -1,7 +1,8 @@
 // The device menu in stash's navbar: an icon with a status dot (grey: nothing
 // connected, green: connected, glowing: outputting) that opens a panel with
-// every device instance by name (Connect / Disconnect, the driver's own actions),
-// Stop all, and links to the devices and calibration pages.
+// the devices the user added, by name (Connect / Disconnect, the driver's own
+// actions), Stop all, and links to the devices and calibration pages. Devices
+// are added on the devices page; the panel scrolls when they don't fit.
 //
 // A disclosure (button + panel), not an ARIA menu: the panel mixes buttons
 // and links. Escape or a click outside closes it and returns focus to the
@@ -51,6 +52,7 @@ export function NavMenu() {
   const panel = React.useRef<HTMLDivElement | null>(null);
   const dot = navDot(entries.map((e) => e.status));
   const connected = entries.filter((e) => e.status.connection === "connected").length;
+  const added = entries.filter((e) => e.added);
 
   const close = React.useCallback((focusButton: boolean) => {
     setOpen(false);
@@ -104,9 +106,16 @@ export function NavMenu() {
       {open && (
         <div ref={panel} id={PANEL_ID} className="toysync-nav-panel" role="group" aria-label="Toy Sync devices">
           <div className="toysync-nav-title">Toy Sync</div>
-          {entries.length === 0 && <div className="toysync-muted">No device drivers in this build.</div>}
+          {added.length === 0 && (
+            <div className="toysync-muted toysync-nav-empty">
+              No devices yet.{" "}
+              <Link to={DEVICES_ROUTE} className="toysync-nav-link" onClick={() => close(false)}>
+                Add one
+              </Link>
+            </div>
+          )}
           <ul className="toysync-nav-devices">
-            {entries.map((e) => (
+            {added.map((e) => (
               <NavDevice key={e.instanceId} rt={rt} entry={e} />
             ))}
           </ul>

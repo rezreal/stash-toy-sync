@@ -13,15 +13,17 @@ describe("devices page view", () => {
     );
   });
 
-  it("groups device instances by kind, in registration order", () => {
-    const e = (instanceId: string, kind: DeviceEntry["kind"]): DeviceEntry => ({ instanceId, name: instanceId, kind, id: instanceId, status: { connection: "disconnected" } });
-    const groups = instanceGroups(["lovense", "coyote-v3", "tcode"], [e("coyote-v3", "coyote-v3"), e("lovense", "lovense"), e("coyote-v3:2", "coyote-v3")]);
+  it("groups the added devices by kind, in registration order", () => {
+    const e = (instanceId: string, kind: DeviceEntry["kind"], added = true): DeviceEntry => ({ instanceId, name: instanceId, kind, id: instanceId, added, status: { connection: "disconnected" } });
+    const groups = instanceGroups(
+      ["lovense", "coyote-v3", "tcode", "piupiu"],
+      [e("coyote-v3", "coyote-v3"), e("lovense", "lovense"), e("coyote-v3:2", "coyote-v3"), e("tcode", "tcode", false)],
+    );
     assert.deepEqual(
       groups.map((g) => [g.kind, g.entries.map((x) => x.instanceId)]),
       [
         ["lovense", ["lovense"]],
         ["coyote-v3", ["coyote-v3", "coyote-v3:2"]],
-        ["tcode", []],
       ],
     );
   });

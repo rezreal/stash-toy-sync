@@ -99,7 +99,7 @@ describe("appendSlot", () => {
   });
 });
 
-const entry = (kind: DeviceEntry["kind"], status: DeviceStatus): DeviceEntry => ({ instanceId: kind, name: kind, kind, id: `${kind}-1`, status });
+const entry = (kind: DeviceEntry["kind"], status: DeviceStatus): DeviceEntry => ({ instanceId: kind, name: kind, kind, id: `${kind}-1`, added: true, status });
 
 describe("bar view", () => {
   it("names the script tracks that drive a device, in script order", () => {

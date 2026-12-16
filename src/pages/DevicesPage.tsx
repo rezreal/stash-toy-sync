@@ -8,7 +8,6 @@
 // …"); extra instances can be removed again (after a confirmation).
 import { isCalibratable } from "../devices/calibration.ts";
 import type { DeviceEntry } from "../devices/manager.ts";
-import { ordinalOf } from "../devices/instances.ts";
 import { isSensor, OVER_INFLATED_TEXT, overInflated, sensorText } from "../devices/sensor.ts";
 import { DRIVERS, driverLabel } from "../devices/registry.ts";
 import type { DeviceKind, ToyDevice } from "../devices/types.ts";
@@ -57,9 +56,13 @@ export function DevicesPage() {
           Devices
         </h2>
         {kinds.length === 0 && <p className="toysync-muted">No device drivers are installed in this build.</p>}
+        {kinds.length > 0 && instanceGroups(kinds, entries).length === 0 && (
+          <p className="toysync-muted">No devices yet. Pick yours below and add it; only added devices show up in the menus.</p>
+        )}
         {instanceGroups(kinds, entries).map((g) => (
           <KindGroup key={g.kind} rt={rt} kind={g.kind} entries={g.entries} />
         ))}
+        {kinds.length > 0 && <AddDevice rt={rt} kinds={kinds} />}
         <SafetyBox compact />
       </section>
 
@@ -83,6 +86,46 @@ export function DevicesPage() {
           ))}
         </dl>
       </section>
+    </div>
+  );
+}
+
+/** "Add a device": a choice of every driver in this build */
+function AddDevice(props: { rt: Runtime; kinds: readonly DeviceKind[] }) {
+  const { rt, kinds } = props;
+  const [kind, setKind] = React.useState<DeviceKind | "">("");
+  const description = kind ? DRIVERS.get(kind)?.info.description : undefined;
+  return (
+    <div className="toysync-row toysync-add-device">
+      <label htmlFor="toysync-add-kind" className="mb-0">
+        Add a device
+      </label>
+      <select
+        id="toysync-add-kind"
+        className="form-control form-control-sm toysync-select"
+        value={kind}
+        onChange={(e) => setKind(e.target.value as DeviceKind | "")}
+      >
+        <option value="">Choose…</option>
+        {kinds.map((k) => (
+          <option key={k} value={k}>
+            {driverLabel(k)}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="btn btn-primary btn-sm toysync-btn"
+        disabled={!kind}
+        onClick={() => {
+          if (!kind) return;
+          rt.manager.addDevice(kind);
+          setKind("");
+        }}
+      >
+        Add
+      </button>
+      {description && <span className="toysync-muted toysync-small">{description}</span>}
     </div>
   );
 }
@@ -198,7 +241,6 @@ function DeviceCard(props: { rt: Runtime; entry: DeviceEntry }) {
   const sensor = isSensor(device);
   const reading = sensorText(status);
   const program = selfTimed ? rt.manager.program(instanceId) : null;
-  const removable = ordinalOf(instanceId) > 1;
   let actions: readonly { id: string; label: string; run(): void }[] = [];
   try {
     actions = device?.actions?.() ?? [];
@@ -315,11 +357,9 @@ function DeviceCard(props: { rt: Runtime; entry: DeviceEntry }) {
             {calibratable.calibration() ? "Recalibrate" : "Calibrate"}
           </Link>
         )}
-        {removable && (
-          <button type="button" className="btn btn-link btn-sm toysync-btn toysync-remove" aria-label={`Remove ${label}`} onClick={remove}>
-            Remove
-          </button>
-        )}
+        <button type="button" className="btn btn-link btn-sm toysync-btn toysync-remove" aria-label={`Remove ${label}`} onClick={remove}>
+          Remove
+        </button>
       </div>
       {device?.settingsPanel !== undefined && (
         <div className="toysync-card-panel">{renderDriverComponent(device.settingsPanel, { device }, `${label} settings`)}</div>

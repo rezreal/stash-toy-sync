@@ -63,6 +63,8 @@ export function CalibratePage() {
     const d = rt.manager.device(inst.instanceId);
     if (!isCalibratable(d)) continue;
     const entry = entries.find((e) => e.instanceId === inst.instanceId);
+    // only the devices the user added
+    if (!inst.added) continue;
     names.set(inst.instanceId, entry?.name ?? inst.name);
     choices.push({ instanceId: inst.instanceId, channels: d.channels, connected: entry?.status.connection === "connected" });
   }

@@ -49,11 +49,11 @@ describe("instance ids", () => {
 
   it("gives a new instance the lowest free ordinal", () => {
     const list: DeviceInstance[] = [
-      { instanceId: "coyote-v3", kind: "coyote-v3", name: "A" },
-      { instanceId: "coyote-v3:3", kind: "coyote-v3", name: "C" },
+      { instanceId: "coyote-v3", kind: "coyote-v3", name: "A", added: true },
+      { instanceId: "coyote-v3:3", kind: "coyote-v3", name: "C", added: true },
     ];
     assert.equal(nextInstanceId(list, "coyote-v3"), "coyote-v3:2");
-    assert.equal(nextInstanceId([...list, { instanceId: "coyote-v3:2", kind: "coyote-v3", name: "B" }], "coyote-v3"), "coyote-v3:4");
+    assert.equal(nextInstanceId([...list, { instanceId: "coyote-v3:2", kind: "coyote-v3", name: "B", added: true }], "coyote-v3"), "coyote-v3:4");
     assert.equal(nextInstanceId([], "lovense"), "lovense");
   });
 
@@ -66,10 +66,10 @@ describe("instance ids", () => {
 });
 
 describe("instance list", () => {
-  it("defaults to one instance per registered kind", () => {
+  it("defaults to one instance per registered kind, none of them added", () => {
     assert.deepEqual(loadInstances(KINDS, labelOf, new MemStorage()), [
-      { instanceId: "lovense", kind: "lovense", name: "Lovense" },
-      { instanceId: "coyote-v3", kind: "coyote-v3", name: "DG-LAB Coyote 3.0" },
+      { instanceId: "lovense", kind: "lovense", name: "Lovense", added: false },
+      { instanceId: "coyote-v3", kind: "coyote-v3", name: "DG-LAB Coyote 3.0", added: false },
     ]);
     assert.equal(loadInstances(KINDS, labelOf, undefined).length, 2, "no storage at all");
   });
@@ -77,18 +77,31 @@ describe("instance list", () => {
   it("round-trips through storage, sorted by kind and ordinal, first instances always present", () => {
     const storage = new MemStorage();
     const list: DeviceInstance[] = [
-      { instanceId: "coyote-v3:2", kind: "coyote-v3", name: "Right" },
-      { instanceId: "coyote-v3", kind: "coyote-v3", name: "Left" },
+      { instanceId: "coyote-v3:2", kind: "coyote-v3", name: "Right", added: true },
+      { instanceId: "coyote-v3", kind: "coyote-v3", name: "Left", added: false },
     ];
     assert.equal(saveInstances(list, storage), true);
     assert.deepEqual(JSON.parse(storage.getItem(INSTANCES_KEY)!), [
-      { instanceId: "coyote-v3:2", kind: "coyote-v3", name: "Right" },
-      { instanceId: "coyote-v3", kind: "coyote-v3", name: "Left" },
+      { instanceId: "coyote-v3:2", kind: "coyote-v3", name: "Right", added: true },
+      { instanceId: "coyote-v3", kind: "coyote-v3", name: "Left", added: false },
     ]);
     assert.deepEqual(loadInstances(KINDS, labelOf, storage), [
+      { instanceId: "lovense", kind: "lovense", name: "Lovense", added: false },
+      { instanceId: "coyote-v3", kind: "coyote-v3", name: "Left", added: false },
+      { instanceId: "coyote-v3:2", kind: "coyote-v3", name: "Right", added: true },
+    ]);
+  });
+
+  it("counts extra and renamed instances of a list from before 'added' as added", () => {
+    const raw = [
       { instanceId: "lovense", kind: "lovense", name: "Lovense" },
       { instanceId: "coyote-v3", kind: "coyote-v3", name: "Left" },
-      { instanceId: "coyote-v3:2", kind: "coyote-v3", name: "Right" },
+      { instanceId: "lovense:2", kind: "lovense", name: "Lovense 2" },
+    ];
+    assert.deepEqual(normalizeInstances(raw, KINDS, labelOf), [
+      { instanceId: "lovense", kind: "lovense", name: "Lovense", added: false },
+      { instanceId: "lovense:2", kind: "lovense", name: "Lovense 2", added: true },
+      { instanceId: "coyote-v3", kind: "coyote-v3", name: "Left", added: true },
     ]);
   });
 
@@ -103,10 +116,10 @@ describe("instance list", () => {
       { instanceId: "tcode:2", kind: "tcode", name: "Other build" },
     ];
     assert.deepEqual(normalizeInstances(raw, KINDS, labelOf), [
-      { instanceId: "lovense", kind: "lovense", name: "Lovense" },
-      { instanceId: "lovense:2", kind: "lovense", name: "Lovense 2" },
-      { instanceId: "coyote-v3", kind: "coyote-v3", name: "DG-LAB Coyote 3.0" },
-      { instanceId: "tcode:2", kind: "tcode", name: "Other build" },
+      { instanceId: "lovense", kind: "lovense", name: "Lovense", added: false },
+      { instanceId: "lovense:2", kind: "lovense", name: "Lovense 2", added: true },
+      { instanceId: "coyote-v3", kind: "coyote-v3", name: "DG-LAB Coyote 3.0", added: false },
+      { instanceId: "tcode:2", kind: "tcode", name: "Other build", added: true },
     ]);
     const broken = new MemStorage();
     broken.setItem(INSTANCES_KEY, "{not json");

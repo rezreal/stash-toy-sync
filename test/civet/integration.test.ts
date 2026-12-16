@@ -172,7 +172,7 @@ describe("the Civet in the pages", () => {
   });
 
   it("counts as connected for the bar and the navbar dot, never as outputting", () => {
-    const entries = [{ instanceId: "civet", name: "Civet", kind: "civet" as const, id: "x", status: { connection: "connected" as const, sensor: { pressure: 30 } } }];
+    const entries = [{ instanceId: "civet", name: "Civet", kind: "civet" as const, id: "x", added: true, status: { connection: "connected" as const, sensor: { pressure: 30 } } }];
     assert.equal(shouldRender(false, entries), true);
     assert.equal(liveEntries(entries).length, 1);
     assert.equal(navDot(entries.map((e) => e.status)), "connected");

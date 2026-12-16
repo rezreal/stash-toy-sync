@@ -76,9 +76,10 @@ working for this version (see *Hook contract*).
 4. **Turn the device on** and make sure its vendor app (Lovense Remote /
    Connect, DG-Lab) is **not connected to it**. A device connected to a phone
    stops advertising and won't appear in the browser.
-5. Open the **Toy Sync** menu in the navbar (or the devices page), click
-   **Connect** next to the device and pick it in the browser's Bluetooth
-   list. In an interactive scene (one with a funscript), the bar below the
+5. Open the devices page (**Devices & settings** in the **Toy Sync** menu in
+   the navbar), choose your device under **Add a device** and click **Add**.
+   Then click **Connect** next to it (there or in the navbar menu) and pick
+   it in the browser's Bluetooth list. In an interactive scene (one with a funscript), the bar below the
    player then shows each connected device and the script channels that
    drive it.
 
@@ -100,9 +101,10 @@ An icon in stash's navbar (next to the other utility icons) with a status
 dot: grey = nothing connected, green = connected, glowing = a device is
 outputting. It opens a panel with:
 
-- every device by its name (several of one kind are listed separately):
-  state, **Connect / Disconnect**, and the driver's own actions (TCode: Home,
-  Motion on/off);
+- the devices you added, by name (several of one kind are listed
+  separately): state, **Connect / Disconnect**, and the driver's own actions
+  (TCode: Home, Motion on/off); without any, a link to add one. The panel
+  scrolls when they don't fit;
 - **Stop all**: outputs 0 on every device and disconnects them (like Stop
   under the player);
 - links to the devices page and the calibration page.
@@ -176,9 +178,10 @@ Shown for interactive scenes, and on any scene while a device is connected
   scene they are playing.
   A sensor's card shows its reading instead of meters and has no Test or
   Stop (see *Sensors*).
-  **Add another …** adds a device of that kind; **Remove** (on every device
-  but the first of a kind, after a confirmation) disconnects it and forgets
-  it in this browser.
+  Only the devices you added are shown. **Add a device** lists every driver
+  in this build; **Add another …** adds one more of a kind; **Remove**
+  (after a confirmation) disconnects a device and forgets it in this
+  browser.
 - How scripts drive the devices, and the default mapping of the open or last
   scene (which axis feeds intensity, balance, speed, channel A and B).
 - A summary of the current settings (they live in Settings › Plugins ›
@@ -275,9 +278,11 @@ read.
 
 ## Several devices of one kind
 
-Every device Toy Sync drives is a *device* entry of this browser, by
-default one per kind. **Add another …** on `/toysync` adds one more of that
-kind (two Coyotes, two Lovense toys, two TCode strokers, …).
+Every device Toy Sync drives is a *device* entry of this browser. Each kind
+always has its first one internally, but the menus, the scene tab and the
+pages show only the devices you added (**Add a device** on `/toysync`) or
+that connected once. **Add another …** adds one more of that kind (two
+Coyotes, two Lovense toys, two TCode strokers, …).
 
 - **Ids.** The first device of a kind has the kind as its id (`coyote-v3`),
   so everything saved before stays valid; further ones are `coyote-v3:2`,
@@ -288,8 +293,10 @@ kind (two Coyotes, two Lovense toys, two TCode strokers, …).
   "… 2", "… 3"); rename it on its card. Menus, the bar and the scene tab use
   it.
 - **Per browser.** Which devices exist and their names live in this
-  browser's localStorage (`toysync.instances`), because the hardware belongs
-  to the machine. Without an entry there is one device per kind.
+  browser's localStorage (`toysync.instances`, with an `added` flag per
+  device), because the hardware belongs to the machine. A list stored before
+  that flag counts its extra and renamed devices as added; the others
+  appear again once they reconnect.
 - **Own device, own mapping.** Each device remembers its own physical
   device and reconnects only that one: the first under the key used before
   (`lovense.device`, `toysync.coyote-v3.device`, `toysync.tcode.port`,
@@ -317,8 +324,8 @@ kind (two Coyotes, two Lovense toys, two TCode strokers, …).
   that isn't open yet.
 - **Remove** disconnects the device (0 first), forgets which physical
   device it was and frees it; its calibration stays stored (per physical
-  device), scenes keep its saved mapping. The first device of a kind can't
-  be removed.
+  device), scenes keep its saved mapping. The first device of a kind keeps
+  its id and only goes back to not added, under its default name.
 - Nudges, *Stop* and *Stop all* reach every device; the gain reaches the
   devices that read frames (not TCode or the PiuPiu, which an edging hold
   stops instead).
