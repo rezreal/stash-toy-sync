@@ -1051,8 +1051,8 @@ again). A dropped link is not retried by itself.
   in. A larger size than the machine has runs it into its end stop.
 - **Entry point** (mm from fully retracted): typed, or found with **Find
   entry point**. The search homes, then moves forward in 5 mm steps; at each
-  step the servo lets go for 80 ms (and the holding brake, when *The machine
-  lies flat* is on) and the position is read again. Where the machine springs back by 0.3 mm or more, it
+  step the servo and the holding brake let go for 80 ms and the position is
+  read again. Where the machine springs back by 0.3 mm or more, it
   touches something; 1 mm steps from 8 mm before that pin it down. The machine
   then retracts slowly. **Stop search** (or Stop / Stop all) ends it and
   retracts.
@@ -1065,9 +1065,6 @@ again). A dropped link is not retried by itself.
   in) or top (100).
 - **Top speed** (10–500 mm/s, default 300).
 - **Ease in** (0–10 s, default 2.5): see *Pause and easing in*.
-- **The machine lies flat** (default on): a pause lets go, and the entry point
-  search releases the brake. Turn it off when the machine stands upright: with
-  the brake released its rod would drop.
 
 **Mapping.** *Position* gets the main script by default; the scene's range and
 invert apply as for every stroker. *Softness* is optional: a channel mapped to
@@ -1086,9 +1083,10 @@ late. The controller has no S-curve for these moves (see below), so a soft
 setting is what rounds off the turns.
 
 **Pause and easing in.** Pause and the end of the video brake the machine where
-it is. When it lies flat it then lets go: once it stands, the servo goes off
-and the holding brake is released, so the rod gives way when pushed (the
-controller keeps counting where it is). Upright, it stays held. Play or a seek
+it is, then lets go: once it stands, the servo goes off and the holding brake
+is released, so the rod gives way when pushed (the controller keeps counting
+where it is). Meant for a machine lying flat or slanted; standing upright, its
+rod would sink under a heavy attachment. Play or a seek
 takes hold again first (brake on, servo on, checked; if the servo doesn't come
 back the machine says so and **Reset alarm** homes it). Then it **eases in**:
 for the *Ease in* time after play, a seek or Reset alarm, the acceleration

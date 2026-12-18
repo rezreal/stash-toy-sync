@@ -1,7 +1,7 @@
 // The Shockspot's settings:
 // - SettingsPanel on /toysync (props { device }): machine size, the entry
 //   point (typed, or found by Find entry point), the depth beyond it, top
-//   speed, softness, easing in, whether the machine lies flat, which end of
+//   speed, softness, easing in, which end of
 //   the script is deep, and a Test stroke. A depth that doesn't fit beyond the
 //   entry point is pointed out.
 // - SceneSoftnessPanel on the scene tab (props { device, options, setOptions }):
@@ -176,16 +176,6 @@ export function SettingsPanel(props: { device: ShockspotDevice }) {
       <Row label="Ease in (s)" htmlFor={id("ease")} hint="after a pause or a jump: starts soft and slow, full strokes after this long; 0 = off">
         <NumberField id={id("ease")} label="Ease in (s)" value={s.easeInS} min={0} max={MAX_EASE_IN_S} step={0.5} onChange={(v) => v !== undefined && set({ easeInS: v })} />
       </Row>
-      <div className="toysync-row">
-        <label className="mb-0">
-          <input type="checkbox" checked={s.liesFlat} onChange={(e) => set({ liesFlat: e.target.checked })} /> The
-          machine lies flat
-        </label>
-        <span className="toysync-muted toysync-small">
-          On pause it lets go (servo off, brake released) so the rod gives way, and the entry point search releases
-          the brake. Turn off when it stands upright: the rod would drop.
-        </span>
-      </div>
       <div className="toysync-row">
         <button
           type="button"

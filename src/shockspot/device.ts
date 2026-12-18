@@ -15,8 +15,8 @@
 //   then the status poll every POLL_MS. Moves replace each other while
 //   waiting (only the newest one is sent).
 // - Pause, the end, a closed scene, stopNow() and the edging hold brake the
-//   machine where it is (deceleration stop). On a machine that lies flat
-//   (setting liesFlat) a pause or the end then lets go: once it stands, the
+//   machine where it is (deceleration stop). A pause or the end then lets
+//   go: once it stands, the
 //   servo goes off and the holding brake is released, so the rod gives way.
 //   Play or a seek takes hold again (brake on, servo on, checked) before the
 //   first move. Disconnect brakes, engages the holding brake, turns the servo
@@ -431,7 +431,7 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
       }
     }
     await coil(COIL_SERVO, false);
-    if (settings.liesFlat) await coil(COIL_BRAKE_RELEASE, true);
+    await coil(COIL_BRAKE_RELEASE, true);
     grip = "free";
     emit();
   }
@@ -613,7 +613,6 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
 
   /** a pause: let go on a flat machine (real or simulated) */
   function requestFree(): void {
-    if (!settings.liesFlat) return;
     wantFree = true;
     if (simulating()) grip = "free";
     kick();
@@ -727,13 +726,13 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
       changes.emit();
       emit();
       await coil(COIL_SERVO, false);
-      if (settings.liesFlat) await coil(COIL_BRAKE_RELEASE, true);
+      await coil(COIL_BRAKE_RELEASE, true);
       await sleep(PROBE.releaseMs);
       let free = at;
       try {
         free = (await readStatus()).positionMm;
       } finally {
-        if (settings.liesFlat) await coil(COIL_BRAKE_RELEASE, false);
+        await coil(COIL_BRAKE_RELEASE, false);
         await coil(COIL_SERVO, true);
       }
       await sleep(PROBE.settleMs);
@@ -811,8 +810,6 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
 
   function setSettings(patch: Partial<ShockspotSettings>): boolean {
     settings = normalizeSettings({ ...settings, ...patch });
-    // standing upright now: take hold again rather than leave it loose
-    if (!settings.liesFlat && wantFree) requestHold();
     let ok = true;
     try {
       if (storage) storage.setItem(settingsKey, JSON.stringify(settings));

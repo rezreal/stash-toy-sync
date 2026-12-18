@@ -52,12 +52,6 @@ export interface ShockspotSettings {
   /** 0 (snappy) .. 100 (soft), where no script channel and no scene sets it */
   softness: number;
   deepAt: DeepAt;
-  /**
-   * the machine lies flat: a pause lets go (servo off, holding brake released)
-   * and the entry point search releases the brake; off for an upright machine,
-   * whose rod would drop
-   */
-  liesFlat: boolean;
   /** seconds to ease in after a pause, a seek or a reset; 0 = off */
   easeInS: number;
 }
@@ -69,7 +63,6 @@ export const DEFAULT_SETTINGS: ShockspotSettings = Object.freeze({
   maxSpeed: 300,
   softness: 50,
   deepAt: "bottom",
-  liesFlat: true,
   easeInS: 2.5,
 });
 
@@ -96,8 +89,6 @@ export function normalizeSettings(raw: unknown): ShockspotSettings {
     maxSpeed: Math.round(clamp(num(o.maxSpeed) ?? d.maxSpeed, MIN_SPEED_SETTING, MAX_SPEED_LIMIT)),
     softness: Math.round(clamp(num(o.softness) ?? d.softness, 0, 100)),
     deepAt: o.deepAt === "top" ? "top" : "bottom",
-    // probeReleasesBrake: the name before it also covered the pause
-    liesFlat: typeof o.liesFlat === "boolean" ? o.liesFlat : typeof o.probeReleasesBrake === "boolean" ? o.probeReleasesBrake : d.liesFlat,
     easeInS: round1(clamp(num(o.easeInS) ?? d.easeInS, 0, MAX_EASE_IN_S)),
   };
 }

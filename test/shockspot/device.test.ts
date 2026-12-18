@@ -347,15 +347,13 @@ describe("Shockspot entry point", () => {
     assert.equal(t.machine.servo, true);
   });
 
-  it("keeps the brake on while probing when asked (upright machine)", async () => {
+  it("finds a near entry point too", async () => {
     const t = setup();
-    t.device.setSettings({ liesFlat: false });
     await connected(t);
     t.machine.wallMm = 12;
     const found = t.device.findEntryPoint();
     await run(t.clock, 6000, 5);
     assert.equal(await found, 13);
-    assert.ok(!t.machine.coils.some(([a, on]) => a === COIL_BRAKE_RELEASE && on));
   });
 
   it("reports nothing found and can be stopped", async () => {
@@ -402,7 +400,7 @@ describe("Shockspot pause and easing in", () => {
     return { ...t, video, advance, play, pause };
   }
 
-  it("lets go on pause when it lies flat, and takes hold again on play before moving", async () => {
+  it("lets go on pause, and takes hold again on play before moving", async () => {
     const t = await playing({ easeInS: 0, softness: 0 });
     await t.play();
     await t.advance(300);
@@ -428,17 +426,6 @@ describe("Shockspot pause and easing in", () => {
     ]);
     assert.equal(t.device.position().grip, "held");
     assert.ok(t.machine.moves.length > 0, "moving again");
-  });
-
-  it("only brakes on pause when it stands upright", async () => {
-    const t = await playing({ easeInS: 0, liesFlat: false });
-    await t.play();
-    await t.advance(300);
-    t.machine.coils = [];
-    await t.pause();
-    await t.advance(300);
-    assert.ok(!t.machine.coils.some(([a]) => a === COIL_SERVO || a === COIL_BRAKE_RELEASE), JSON.stringify(t.machine.coils));
-    assert.equal(t.device.position().grip, "held");
   });
 
   it("reports when the machine doesn't take hold again, and Reset alarm recovers", async () => {
