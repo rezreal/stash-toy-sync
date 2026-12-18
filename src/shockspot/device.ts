@@ -16,11 +16,11 @@
 //   waiting (only the newest one is sent).
 // - Pause, the end, a closed scene, stopNow() and the edging hold brake the
 //   machine where it is (deceleration stop). A pause or the end then lets
-//   go: once it stands, the
-//   servo goes off and the holding brake is released, so the rod gives way.
-//   Play or a seek takes hold again (brake on, servo on, checked) before the
-//   first move. Disconnect brakes, engages the holding brake, turns the servo
-//   off and closes the port.
+//   go: once it stands, the servo goes off and the rod gives way (the machine
+//   has no working holding brake, so servo off always means loose). Play or
+//   a seek turns the servo on again, checked, before the first move.
+//   Disconnect stops the machine, turns the servo off (the rod is then loose)
+//   and closes the port.
 // - Easing in: after play, a seek, taking hold again or a reset the moves
 //   start soft and slow and reach the set softness and top speed over
 //   easeInS seconds (motion.ts).
@@ -64,7 +64,6 @@ import { openModbusLink, type ModbusLink } from "./link.ts";
 import {
   alarmText,
   COIL_ALARM_RESET,
-  COIL_BRAKE_RELEASE,
   COIL_DECEL_STOP,
   COIL_HOME,
   COIL_MODBUS,
@@ -137,7 +136,7 @@ export const MSG_NO_HOLD = "The machine didn't take hold again after the pause. 
 /** waiting for the machine to stand before letting go, at most */
 export const STAND_TIMEOUT_MS = 800;
 
-/** held: the servo holds the rod; free: servo off (and the brake released on a flat machine) */
+/** held: the servo holds the rod; free: servo off, the rod is loose */
 export type Grip = "held" | "releasing" | "free" | "engaging";
 
 export interface ShockspotPosition {
@@ -148,6 +147,8 @@ export interface ShockspotPosition {
   connected: boolean;
   /** the simulated machine of the preview drives this */
   virtual: boolean;
+  /** the motor (servo) is on: as the machine reports it, or simulated */
+  motorOn: boolean;
   /** easing in, 0..1 (1 = full) */
   ease: number;
 }
@@ -416,7 +417,7 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
   }
   const kick = () => wakePump?.();
 
-  /** once the machine stands: servo off, and on a flat machine the brake released */
+  /** once the machine stands: servo off, the rod gives way */
   async function letGo(): Promise<void> {
     grip = "releasing";
     emit();
@@ -431,17 +432,15 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
       }
     }
     await coil(COIL_SERVO, false);
-    await coil(COIL_BRAKE_RELEASE, true);
     grip = "free";
     emit();
   }
 
-  /** brake on, servo on, and check that it holds; then ease in from where the rod is */
+  /** servo on, and check that it holds; then ease in from where the rod is */
   async function takeHold(): Promise<void> {
     grip = "engaging";
     emit();
     try {
-      await coil(COIL_BRAKE_RELEASE, false);
       await coil(COIL_SERVO, true);
       await sleep(100);
       const s = await readStatus();
@@ -451,7 +450,7 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
       plan = IDLE;
       easeFrom = ctx.now();
     } catch (e) {
-      // Reset alarm runs the full start-up (brake, servo, homing)
+      // Reset alarm runs the full start-up (servo, homing)
       grip = "free";
       alarmed = true;
       halted = true;
@@ -493,7 +492,6 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
   async function startUp(): Promise<void> {
     await pulse(COIL_ALARM_RESET);
     await coil(COIL_MODBUS, true);
-    await coil(COIL_BRAKE_RELEASE, false);
     await coil(COIL_SERVO, true);
     grip = "held";
     wantFree = false;
@@ -726,13 +724,11 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
       changes.emit();
       emit();
       await coil(COIL_SERVO, false);
-      await coil(COIL_BRAKE_RELEASE, true);
       await sleep(PROBE.releaseMs);
       let free = at;
       try {
         free = (await readStatus()).positionMm;
       } finally {
-        await coil(COIL_BRAKE_RELEASE, false);
         await coil(COIL_SERVO, true);
       }
       await sleep(PROBE.settleMs);
@@ -878,9 +874,7 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
         try {
           await l.request(writeCoil(COIL_DECEL_STOP, true));
           await l.request(writeCoil(COIL_DECEL_STOP, false));
-          // never leave the brake released behind a closed port
-          await l.request(writeCoil(COIL_BRAKE_RELEASE, false));
-          // servo off: the holding brake engages
+          // servo off: the rod is loose from here on (no working holding brake)
           await l.request(writeCoil(COIL_SERVO, false));
         } catch {
           // closing anyway
@@ -956,6 +950,7 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
       grip,
       connected: connection === "connected",
       virtual: simulating(),
+      motorOn: simulating() ? grip === "held" || grip === "releasing" : connection === "connected" && !!machine?.servoOn,
       ease: easeNow(),
     }),
     simulate(on: boolean) {

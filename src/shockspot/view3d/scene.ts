@@ -6,8 +6,9 @@
 // at the back, the rod coming out of the front and the mount at its tip. In
 // front of the body, along the rod's path: a faint track for the whole
 // stroke, a ring at the entry point, a ring at the depth, and in red what the
-// chosen depth asks for beyond the end of the stroke. The rod turns blue
-// while the machine has let go (paused on a flat machine).
+// chosen depth asks for beyond the end of the stroke. The motor at the back
+// glows teal while it is on (the servo holds the rod); the rod turns blue
+// while the machine has let go.
 //
 // It draws only when something changed (the rod moved, the settings changed,
 // the view was dragged or resized), so a still machine costs nothing.
@@ -44,6 +45,8 @@ export interface ShockspotViewState {
   limitMm: number;
   /** the machine has let go */
   loose: boolean;
+  /** the motor (servo) is on */
+  motorOn: boolean;
 }
 
 export interface ShockspotView {
@@ -63,6 +66,7 @@ const COLORS = {
   rod: 0xc9ced6,
   rodLoose: 0x5aa9ff,
   mount: 0x8a9099,
+  motorGlow: 0x2fd3b0,
   track: 0xffffff,
   entry: 0x3ec27a,
   depth: 0xf0a33c,
@@ -119,6 +123,8 @@ export function createShockspotView(container: HTMLElement): ShockspotView {
   const bodyMat = mat(COLORS.body, { metalness: 0.6, roughness: 0.35 });
   const edgeMat = mat(COLORS.bodyEdge, { metalness: 0.5, roughness: 0.6 });
   const motorMat = mat(COLORS.motor, { metalness: 0.3, roughness: 0.6 });
+  // the band between body and motor, lit while the motor is on
+  const bandMat = mat(0x15181c, { metalness: 0.1, roughness: 0.4 });
   const baseMat = mat(COLORS.base, { metalness: 0.2, roughness: 0.8 });
 
   // the rod and the mount at its tip: the group moves along x
@@ -173,6 +179,12 @@ export function createShockspotView(container: HTMLElement): ShockspotView {
     motor.rotateZ(Math.PI / 2);
     motor.translate(-len - BODY.back / 2, 0, 0);
     bodyGroup.add(new Mesh(motor, motorMat));
+    for (const x of [-len - 16, -len - BODY.back + 10]) {
+      const band = geo(new CylinderGeometry(31.5, 31.5, 6, 40));
+      band.rotateZ(Math.PI / 2);
+      band.translate(x, 0, 0);
+      bodyGroup.add(new Mesh(band, bandMat));
+    }
     const backCap = geo(new BoxGeometry(12, BODY.h + 6, BODY.w + 6));
     backCap.translate(-len - BODY.back - 6, 0, 0);
     bodyGroup.add(new Mesh(backCap, edgeMat));
@@ -199,6 +211,9 @@ export function createShockspotView(container: HTMLElement): ShockspotView {
     mount.position.x = at(s.rodMm) + 6;
     rodMat.color.setHex(s.loose ? COLORS.rodLoose : COLORS.rod);
     rodMat.emissive.setHex(s.loose ? 0x0b2a4d : 0x000000);
+    motorMat.emissive.setHex(s.motorOn ? 0x0c3a31 : 0x000000);
+    bandMat.color.setHex(s.motorOn ? COLORS.motorGlow : 0x15181c);
+    bandMat.emissive.setHex(s.motorOn ? COLORS.motorGlow : 0x000000);
     entryRing.position.x = at(s.originMm) + 12;
     depthRing.position.x = at(s.farMm) + 12;
     track.position.x = at(0) + 12;
@@ -244,7 +259,8 @@ export function createShockspotView(container: HTMLElement): ShockspotView {
     a.farMm === b.farMm &&
     a.wantFarMm === b.wantFarMm &&
     a.limitMm === b.limitMm &&
-    a.loose === b.loose;
+    a.loose === b.loose &&
+    a.motorOn === b.motorOn;
 
   return {
     update(s) {

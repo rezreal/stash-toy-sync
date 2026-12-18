@@ -1051,8 +1051,7 @@ again). A dropped link is not retried by itself.
   in. A larger size than the machine has runs it into its end stop.
 - **Entry point** (mm from fully retracted): typed, or found with **Find
   entry point**. The search homes, then moves forward in 5 mm steps; at each
-  step the servo and the holding brake let go for 80 ms and the position is
-  read again. Where the machine springs back by 0.3 mm or more, it
+  step the servo lets go for 80 ms and the position is read again. Where the machine springs back by 0.3 mm or more, it
   touches something; 1 mm steps from 8 mm before that pin it down. The machine
   then retracts slowly. **Stop search** (or Stop / Stop all) ends it and
   retracts.
@@ -1083,11 +1082,11 @@ late. The controller has no S-curve for these moves (see below), so a soft
 setting is what rounds off the turns.
 
 **Pause and easing in.** Pause and the end of the video brake the machine where
-it is, then lets go: once it stands, the servo goes off and the holding brake
-is released, so the rod gives way when pushed (the controller keeps counting
-where it is). Meant for a machine lying flat or slanted; standing upright, its
-rod would sink under a heavy attachment. Play or a seek
-takes hold again first (brake on, servo on, checked; if the servo doesn't come
+it is, then lets go: once it stands, the servo goes off, so the rod gives way
+when pushed (the controller keeps counting where it is). Meant for a machine
+lying flat or slanted; standing upright, its rod would sink under a heavy
+attachment. Play or a seek takes hold again first (servo on, checked; if it
+doesn't come
 back the machine says so and **Reset alarm** homes it). Then it **eases in**:
 for the *Ease in* time after play, a seek or Reset alarm, the acceleration
 starts at the softest (0.05 G) and the speed at 50 mm/s and both rise to the
@@ -1097,10 +1096,17 @@ on the script's beat instead of the machine jumping back in.
 
 **Stops and alarms.** Leaving the scene, an edging hold, Stop and Stop all brake
 the machine where it is (the controller's deceleration stop). Disconnect
-brakes, engages the holding brake and turns the servo off. When the controller raises an alarm (or its emergency
+brakes and turns the servo off. When the controller raises an alarm (or its emergency
 stop is pressed), Toy Sync sends nothing more and says so; **Reset alarm** (on
 its card and in the navbar menu) resets, turns the servo on and homes again;
 playback goes on with the next play or seek.
+
+**No holding brake.** The controller has a holding brake and reports it as
+engaged when the servo is off, but on the Shockspot the rod still moves
+freely by hand (found on the hardware by the rod project). So Toy Sync never
+uses the brake: servo off means the rod is loose, during a pause, while
+finding the entry point and after disconnecting. Only the servo holds the
+rod.
 
 **Why there is no S-curve.** Some sources list control-flag bits for S-motion
 and a delay filter in the move command. On this controller those bits are
@@ -1115,7 +1121,8 @@ lower acceleration.
 **3D preview.** The scene's Interactive tab has **Show 3D preview** for the
 Shockspot, as for TCode: the machine in 3D (drag to rotate, scroll to zoom)
 with rings at the entry point (green) and the depth (orange), and in red what
-the chosen depth asks for beyond the stroke; the rod turns blue while the
+the chosen depth asks for beyond the stroke; the motor at the back glows teal
+while it is on (as the machine reports it) and the rod turns blue while the
 machine has let go. Under it a timeline shows the script for the next 4 s and
 the rod's path over the last 2 s, so shortened strokes and easing in show. With
 the machine connected it mirrors the machine; without one it simulates it with

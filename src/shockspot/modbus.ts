@@ -13,8 +13,11 @@
 //   trapezoid profile exists here: the control-flag bits some sources call
 //   S-motion / filter are reserved on this controller and make it refuse the
 //   move with alarm 0xA3, so the flags are always 0.
-// - coils: servo on, alarm reset, brake release, home, Modbus/PIO switch,
-//   deceleration stop; the edge-triggered ones are written on, then off.
+// - coils: servo on, alarm reset, home, Modbus/PIO switch, deceleration
+//   stop; the edge-triggered ones are written on, then off. The controller
+//   also has a "release the holding brake" coil, unused: the machine has no
+//   working brake (with the servo off the rod moves freely, whatever the
+//   controller reports), so servo off simply means loose.
 
 export const SLAVE = 1;
 export const BAUD_RATE = 19200;
@@ -30,7 +33,6 @@ export const MOVE_LEN = 9;
 
 export const COIL_SERVO = 0x0403;
 export const COIL_ALARM_RESET = 0x0407;
-export const COIL_BRAKE_RELEASE = 0x0408;
 export const COIL_HOME = 0x040b;
 export const COIL_MODBUS = 0x0427;
 export const COIL_DECEL_STOP = 0x042c;

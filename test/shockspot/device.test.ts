@@ -5,7 +5,6 @@ import type { PlaybackClock, PlaybackEvent } from "../../src/devices/types.ts";
 import { createShockspot, MSG_NO_ANSWER, MSG_NO_HOLD, PORT_KEY, SETTINGS_KEY, type ShockspotDevice } from "../../src/shockspot/device.ts";
 import {
   COIL_ALARM_RESET,
-  COIL_BRAKE_RELEASE,
   COIL_DECEL_STOP,
   COIL_HOME,
   COIL_MODBUS,
@@ -38,7 +37,6 @@ class FakeMachine implements SerialPortLike {
   positionMm = 37;
   homed = true;
   servo = false;
-  brakeReleased = false;
   alarm = 0;
   modbus = false;
   /** where the machine touches something (springs back to it when let go past it) */
@@ -86,7 +84,6 @@ class FakeMachine implements SerialPortLike {
         // let go past the wall: it springs back to the wall
         if (!on && this.positionMm > this.wallMm) this.positionMm = this.wallMm;
       }
-      if (addr === COIL_BRAKE_RELEASE) this.brakeReleased = on;
       if (addr === COIL_ALARM_RESET && on) this.alarm = 0;
       if (addr === COIL_MODBUS) this.modbus = on;
       if (addr === COIL_HOME && on) {
@@ -170,7 +167,7 @@ describe("Shockspot connection", () => {
     const t = setup();
     await connected(t);
     const coils = t.machine.coils.map(([a, on]) => `${a.toString(16)}:${on ? 1 : 0}`);
-    assert.deepEqual(coils, ["407:1", "407:0", "427:1", "408:0", "403:1", "40b:0", "40b:1"]);
+    assert.deepEqual(coils, ["407:1", "407:0", "427:1", "403:1", "40b:0", "40b:1"]);
     assert.equal(t.machine.positionMm, 0, "homed");
     assert.equal(t.machine.modbus, true);
     assert.ok(t.storage.getItem(PORT_KEY));
@@ -199,7 +196,6 @@ describe("Shockspot connection", () => {
     assert.deepEqual(t.machine.coils, [
       [COIL_DECEL_STOP, true],
       [COIL_DECEL_STOP, false],
-      [COIL_BRAKE_RELEASE, false],
       [COIL_SERVO, false],
     ]);
     assert.equal(t.device.status().connection, "disconnected");
@@ -342,9 +338,8 @@ describe("Shockspot entry point", () => {
     assert.equal(JSON.parse(t.storage.getItem(SETTINGS_KEY)!).originMm, 43);
     assert.equal(t.machine.positionMm, 0, "back home");
     assert.equal(t.device.probe().phase, "done");
-    // the brake was released only while it was let go
-    assert.equal(t.machine.brakeReleased, false);
-    assert.equal(t.machine.servo, true);
+    assert.equal(t.machine.servo, true, "holding again");
+    assert.ok(t.machine.coils.every(([a]) => a !== 0x0408), "never touches the brake coil");
   });
 
   it("finds a near entry point too", async () => {
@@ -407,11 +402,9 @@ describe("Shockspot pause and easing in", () => {
     t.machine.coils = [];
     await t.pause();
     await t.advance(200);
-    assert.deepEqual(t.machine.coils.slice(-2), [
-      [COIL_SERVO, false],
-      [COIL_BRAKE_RELEASE, true],
-    ]);
+    assert.deepEqual(t.machine.coils.slice(-1), [[COIL_SERVO, false]]);
     assert.equal(t.device.position().grip, "free");
+    assert.equal(t.device.position().motorOn, false);
     // pushed while loose: the position follows the machine
     t.machine.positionMm = 30;
     await t.advance(200);
@@ -420,11 +413,9 @@ describe("Shockspot pause and easing in", () => {
     t.machine.moves = [];
     await t.play();
     await t.advance(400);
-    assert.deepEqual(t.machine.coils.slice(0, 2), [
-      [COIL_BRAKE_RELEASE, false],
-      [COIL_SERVO, true],
-    ]);
+    assert.deepEqual(t.machine.coils.slice(0, 1), [[COIL_SERVO, true]]);
     assert.equal(t.device.position().grip, "held");
+    assert.equal(t.device.position().motorOn, true);
     assert.ok(t.machine.moves.length > 0, "moving again");
   });
 

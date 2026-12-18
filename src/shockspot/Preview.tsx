@@ -155,6 +155,7 @@ function Preview3D(props: { device: ShockspotDevice; program?: DeviceProgram | n
         wantFarMm: s.originMm + s.depthMm,
         limitMm: s.strokeMm - 3,
         loose: pos.grip !== "held",
+        motorOn: pos.motorOn,
       });
       const prev = history[history.length - 1];
       if (!prev || now - prev.at >= 15) history.push({ at: now, mm: pos.mm });
@@ -189,6 +190,7 @@ function Preview3D(props: { device: ShockspotDevice; program?: DeviceProgram | n
           <span className="toysync-ss-key toysync-ss-entry">entry point</span>
           <span className="toysync-ss-key toysync-ss-depth">depth</span>
           <span className="toysync-ss-key toysync-ss-out">not reachable</span>
+          <span className="toysync-ss-key toysync-ss-motor">motor on</span>
         </div>
       </div>
       <canvas ref={canvasRef} className="toysync-ss-timeline" aria-label="The script ahead and the rod's path" />
