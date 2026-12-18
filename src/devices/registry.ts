@@ -68,6 +68,7 @@ export const DEFAULT_DRIVER_INFO: Record<DeviceKind, DriverInfo> = {
   tcode: { label: "TCode device", description: "OSR2 / SR6 / SSR1 over USB serial" },
   piupiu: { label: "Hismith PiuPiu", description: "Lube launcher" },
   civet: { label: "DG-Lab Civet", description: "Edging sensor: reads pressure, outputs nothing" },
+  shockspot: { label: "Shockspot", description: "Thrusting machine over its USB adapter" },
   ...(Object.fromEntries(
     [...BLE_VIBE_PROTOCOLS, ...BLE_STROKER_PROTOCOLS].map((p) => [p.kind, { label: p.label, description: p.description }]),
   ) as Record<(typeof BLE_VIBE_PROTOCOLS)[number]["kind"] | (typeof BLE_STROKER_PROTOCOLS)[number]["kind"], DriverInfo>),

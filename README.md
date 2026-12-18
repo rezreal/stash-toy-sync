@@ -35,6 +35,9 @@ Devices:
   PiuPiu** lube launcher: the drivers from the former *TCode Player* plugin
   plug in through the same registry as self-timed devices (see *For driver
   authors*).
+- The **Shockspot** thrusting machine over its USB adapter (Web Serial):
+  the main script drives the depth between an entry point and a chosen
+  depth, a second channel can set how soft the turns are. See *Shockspot*.
 - The **DG-Lab Civet** edging sensor: an input device. It reports a pressure
   ten times per second, which the pages show and other plugins can read (see
   *Sensors*); it drives nothing, and it is what *Edging* works from.
@@ -870,7 +873,11 @@ is still dispatched, and `window.stashLovense` (`version: 1`,
   stop everything too (see *VR playback*). Every stop sends an explicit 0, and 0 is held a
   little longer than the rate limits so a quick resume can't swallow it.
   Closing the tab sends a best-effort 0.
-- **Self-timed devices** (TCode, PiuPiu) follow the same rules from their
+- **The Shockspot** never goes nearer than 3 mm to the end of its stroke,
+  never faster than its top speed, and only between the entry point and the
+  depth; it homes (retracts) on every connect and after Reset alarm, and keeps
+  still after an alarm until you reset it.
+- **Self-timed devices** (TCode, PiuPiu, strokers, the Shockspot) follow the same rules from their
   own clock: they get no program while no scene with a script is open, and
   Stop, Stop all, leaving the scene and closing the tab stop them too.
 - **Nudges never escalate.** A nudge is one burst at the calibrated level;
@@ -1018,6 +1025,82 @@ its own, so a stroker may need a few tens of ms more.
 Not covered directly: the Handy's Wi-Fi API (Handy Feeling servers), the
 OSSM, NimbleStroker and Fredorch machines (their own, more involved
 protocols), and the first Onyx. Intiface Central covers several of them.
+
+## Shockspot
+
+The Shockspot (kind `shockspot`, `src/shockspot/`) is a linear actuator with
+its own controller, connected through the USB RS-485 adapter it comes with.
+Toy Sync talks to the controller directly over **Web Serial** with Modbus RTU
+(19200 baud, 8N1, slave 1), as the [rod](https://github.com/rezreal/rod)
+bridge and knock-rod do. Chrome or Edge on a desktop computer, stash over
+HTTPS or localhost.
+
+**Connecting.** **Add a device** › Shockspot on `/toysync`, then Connect and
+pick the adapter. Toy Sync first asks the controller for its status; a port
+that doesn't answer is closed again before anything moves. Then it resets
+the alarm, takes control over Modbus, turns the servo on and **homes**: the
+machine retracts fully (up to ~15 s). It homes on every connect, because the
+controller's "homed" flag can survive a fault. The adapter is remembered and
+reconnected without a picker when an interactive scene opens (which homes
+again). A dropped link is not retried by itself.
+
+**Stroke.** On the devices page:
+
+- **Size**: 4, 6, 8, 10 or 12 in (100–300 mm stroke). A larger size than the
+  machine has runs it into its end stop.
+- **Entry point** (mm from fully retracted): typed, or found with **Find
+  entry point**. The search homes, then moves forward in 5 mm steps; at each
+  step the servo lets go for 80 ms (and the holding brake, unless *Release the
+  brake while finding the entry point* is off, for an upright machine) and the
+  position is read again. Where the machine springs back by 0.3 mm or more, it
+  touches something; 1 mm steps from 8 mm before that pin it down. The machine
+  then retracts slowly. **Stop search** (or Stop / Stop all) ends it and
+  retracts.
+- **Depth** (mm beyond the entry point): how far the script goes. When entry
+  point + depth runs past the end of the stroke (less 3 mm kept off the end
+  stop), the page says how much fits and asks to move the machine closer and
+  find the entry point again, or to choose a smaller depth; until then the
+  script uses what fits.
+- **Deepest at**: script bottom (0, default: a POV video's 0 is all the way
+  in) or top (100).
+- **Top speed** (10–500 mm/s, default 300).
+
+**Mapping.** *Position* gets the main script by default; the scene's range and
+invert apply as for every stroker. *Softness* is optional: a channel mapped to
+it sets the softness while the script plays (0 = snappy, 100 = soft). Without
+one, the scene's **Softness in this scene** (Interactive tab, scene option
+`softness`) applies, else the device's **Softness** (default 50 %).
+
+**Motion.** Like the Bluetooth strokers the machine follows the script itself:
+at every script point it is sent the next one, at least 50 ms apart. The
+controller only moves in trapezoids: it accelerates, cruises and brakes at one
+acceleration. Softness picks that acceleration, from 0.5 G (0 %) to 0.05 G
+(100 %), log-scaled. The cruise speed is chosen so that the move arrives at the
+script's time; when the distance can't be covered that fast (too soft, too
+fast a stroke or the top speed), the stroke is shortened rather than arriving
+late. The controller has no S-curve for these moves (see below), so a soft
+setting is what rounds off the turns.
+
+**Stops and alarms.** Pause, the end of the video, leaving the scene, an edging
+hold, Stop and Stop all brake the machine where it is (the controller's
+deceleration stop). Disconnect brakes, then turns the servo off, so the
+holding brake engages. When the controller raises an alarm (or its emergency
+stop is pressed), Toy Sync sends nothing more and says so; **Reset alarm** (on
+its card and in the navbar menu) resets, turns the servo on and homes again;
+playback goes on with the next play or seek.
+
+**Why there is no S-curve.** Some sources list control-flag bits for S-motion
+and a delay filter in the move command. On this controller those bits are
+reserved: setting any of them makes it refuse the move with alarm `0x00A3`
+(tested on the hardware by the rod project, and matching the controller
+maker's Modbus manual, which defines only push and incremental bits there).
+The maker's S-motion exists only for moves stored in the controller's position
+table, which can't follow a script. So every move is a trapezoid; rod softens
+the start of each move by sending a few slower moves first, Toy Sync by a
+lower acceleration.
+
+Not tested by the author on the machine through Toy Sync; the protocol is the
+one rod uses on the hardware.
 
 ## Intiface Central
 

@@ -742,3 +742,7 @@
 .toysync-add-device {
   margin: 0.5rem 0;
 }
+
+.toysync-shockspot .toysync-shockspot-label {
+  min-width: 9rem;
+}
