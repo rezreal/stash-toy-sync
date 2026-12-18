@@ -2,7 +2,7 @@
 // plugin/vendor/shockspot3d.js and loaded only when the preview is opened
 // (loader.ts); the plugin's main bundle never contains three.js.
 //
-// The machine lies along +x, 1 unit = 1 mm: the actuator body with its motor
+// The machine lies along +x, 1 unit = 1 mm: the round actuator body with its motor
 // at the back, the rod coming out of the front and the mount at its tip. In
 // front of the body, along the rod's path: a faint track for the whole
 // stroke, a ring at the entry point, a ring at the depth, and in red what the
@@ -56,7 +56,9 @@ export interface ShockspotView {
 
 /** the rod sticks out this far when fully retracted */
 const ROD_BASE = 40;
-const BODY = { h: 64, w: 56, back: 70 };
+const BODY = { r: 32, back: 70 };
+/** round enough to read as round, few polygons */
+const SEG = 20;
 const ROD_R = 11;
 
 const COLORS = {
@@ -131,23 +133,23 @@ export function createShockspotView(container: HTMLElement): ShockspotView {
   const rodGroup = new Group();
   machine.add(rodGroup);
   const rodMat = mat(COLORS.rod, { metalness: 0.9, roughness: 0.2 });
-  const rodGeo = geo(new CylinderGeometry(ROD_R, ROD_R, 1, 40));
+  const rodGeo = geo(new CylinderGeometry(ROD_R, ROD_R, 1, 16));
   rodGeo.rotateZ(Math.PI / 2);
   rodGeo.translate(0.5, 0, 0);
   const rod = new Mesh(rodGeo, rodMat);
   rodGroup.add(rod);
-  const mountGeo = geo(new CylinderGeometry(26, 26, 12, 48));
+  const mountGeo = geo(new CylinderGeometry(26, 26, 12, SEG));
   mountGeo.rotateZ(Math.PI / 2);
   const mount = new Mesh(mountGeo, mat(COLORS.mount, { metalness: 0.7, roughness: 0.35 }));
   rodGroup.add(mount);
 
   // markers along the rod's path
-  const ringGeo = geo(new TorusGeometry(ROD_R + 16, 1.6, 12, 64));
+  const ringGeo = geo(new TorusGeometry(ROD_R + 16, 1.6, 6, 32));
   ringGeo.rotateY(Math.PI / 2);
   const entryRing = new Mesh(ringGeo, mat(COLORS.entry, { emissive: COLORS.entry, metalness: 0, roughness: 0.6 }));
   const depthRing = new Mesh(ringGeo, mat(COLORS.depth, { emissive: COLORS.depth, metalness: 0, roughness: 0.6 }));
   machine.add(entryRing, depthRing);
-  const tubeGeo = geo(new CylinderGeometry(ROD_R + 14, ROD_R + 14, 1, 40, 1, true));
+  const tubeGeo = geo(new CylinderGeometry(ROD_R + 14, ROD_R + 14, 1, SEG, 1, true));
   tubeGeo.rotateZ(Math.PI / 2);
   tubeGeo.translate(0.5, 0, 0);
   const track = new Mesh(tubeGeo, mat(COLORS.track, { opacity: 0.05, metalness: 0, roughness: 1 }));
@@ -163,37 +165,34 @@ export function createShockspotView(container: HTMLElement): ShockspotView {
   function buildBody(stroke: number): void {
     for (const c of [...bodyGroup.children]) bodyGroup.remove(c);
     const len = stroke + 120;
-    // the actuator: body, a groove down its side, the motor and its end cap behind
-    const body = geo(new BoxGeometry(len, BODY.h, BODY.w));
-    body.translate(-len / 2, 0, 0);
-    bodyGroup.add(new Mesh(body, bodyMat));
-    for (const z of [BODY.w / 2, -BODY.w / 2]) {
-      const g = geo(new BoxGeometry(len - 20, 6, 2));
-      g.translate(-len / 2, 8, z);
-      bodyGroup.add(new Mesh(g, edgeMat));
-    }
-    const cap = geo(new BoxGeometry(14, BODY.h + 6, BODY.w + 6));
-    cap.translate(-7, 0, 0);
-    bodyGroup.add(new Mesh(cap, edgeMat));
-    const motor = geo(new CylinderGeometry(30, 30, BODY.back, 40));
+    // the actuator: a round body with end caps, the motor behind it
+    const tube = (r: number, length: number, x: number, seg = SEG) => {
+      const g = geo(new CylinderGeometry(r, r, length, seg));
+      g.rotateZ(Math.PI / 2);
+      g.translate(x, 0, 0);
+      return g;
+    };
+    bodyGroup.add(new Mesh(tube(BODY.r, len, -len / 2), bodyMat));
+    bodyGroup.add(new Mesh(tube(BODY.r + 3, 14, -7), edgeMat));
+    // the clamp the stand holds it by
+    bodyGroup.add(new Mesh(tube(BODY.r + 4, 50, -len * 0.55), edgeMat));
+    const motor = geo(new CylinderGeometry(28, 28, BODY.back, SEG));
     motor.rotateZ(Math.PI / 2);
     motor.translate(-len - BODY.back / 2, 0, 0);
     bodyGroup.add(new Mesh(motor, motorMat));
     for (const x of [-len - 16, -len - BODY.back + 10]) {
-      const band = geo(new CylinderGeometry(31.5, 31.5, 6, 40));
+      const band = geo(new CylinderGeometry(29.5, 29.5, 6, SEG));
       band.rotateZ(Math.PI / 2);
       band.translate(x, 0, 0);
       bodyGroup.add(new Mesh(band, bandMat));
     }
-    const backCap = geo(new BoxGeometry(12, BODY.h + 6, BODY.w + 6));
-    backCap.translate(-len - BODY.back - 6, 0, 0);
-    bodyGroup.add(new Mesh(backCap, edgeMat));
+    bodyGroup.add(new Mesh(tube(BODY.r, 12, -len - BODY.back - 6), edgeMat));
     // the stand: a clamp under the middle and a foot
     const post = geo(new BoxGeometry(50, 70, 40));
-    post.translate(-len * 0.55, -BODY.h / 2 - 35, 0);
+    post.translate(-len * 0.55, -BODY.r - 33, 0);
     bodyGroup.add(new Mesh(post, edgeMat));
     const foot = geo(new BoxGeometry(260, 12, 200));
-    foot.translate(-len * 0.55, -BODY.h / 2 - 76, 0);
+    foot.translate(-len * 0.55, -BODY.r - 74, 0);
     bodyGroup.add(new Mesh(foot, baseMat));
     // center the whole machine on its stroke
     machine.position.x = (len + BODY.back) / 2 - stroke / 2 - 40;
