@@ -1046,8 +1046,8 @@ again). A dropped link is not retried by itself.
 
 **Stroke.** On the devices page:
 
-- **Size**: 4, 6, 8, 10 or 12 in (100–300 mm stroke). A larger size than the
-  machine has runs it into its end stop.
+- **Size**: 8 or 12 in (200 or 300 mm stroke), the two the Shockspot comes
+  in. A larger size than the machine has runs it into its end stop.
 - **Entry point** (mm from fully retracted): typed, or found with **Find
   entry point**. The search homes, then moves forward in 5 mm steps; at each
   step the servo lets go for 80 ms (and the holding brake, unless *Release the

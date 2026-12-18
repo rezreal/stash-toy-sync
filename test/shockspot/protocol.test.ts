@@ -91,6 +91,7 @@ describe("Shockspot motion", () => {
     const s = normalizeSettings({ strokeMm: 300, originMm: "40", depthMm: 999, maxSpeed: 9000, softness: -5, deepAt: "top", probeReleasesBrake: false });
     assert.deepEqual(s, { strokeMm: 300, originMm: 40, depthMm: 300, maxSpeed: 500, softness: 0, deepAt: "top", probeReleasesBrake: false });
     assert.equal(normalizeSettings({ strokeMm: 123 }).strokeMm, 200, "not a size the machine comes in");
+    assert.equal(normalizeSettings({ strokeMm: 100 }).strokeMm, 200, "4 in exists for the actuator, not the Shockspot");
     assert.equal(normalizeSettings({ originMm: 500 }).originMm, 197, "never past the end stop margin");
     assert.equal(readSoftness("33.4"), 33);
     assert.equal(readSoftness(150), 100);

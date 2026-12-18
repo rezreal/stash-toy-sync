@@ -317,7 +317,7 @@ describe("Shockspot playback", () => {
 
   it("never sends a target past the end-stop margin", async () => {
     const t = setup();
-    t.device.setSettings({ strokeMm: 100, originMm: 60, depthMm: 80, softness: 0 });
+    t.device.setSettings({ strokeMm: 200, originMm: 160, depthMm: 80, softness: 0 });
     await connected(t);
     const video = new TestVideo();
     t.device.setProgram(fakeProgram({ clock: video, script, device: t.device }));
@@ -325,7 +325,7 @@ describe("Shockspot playback", () => {
     video.t = 10;
     video.emit("play");
     await run(t.clock, 60);
-    assert.ok(t.machine.moves.every((m) => m.mm <= 97), JSON.stringify(t.machine.moves));
+    assert.ok(t.machine.moves.every((m) => m.mm <= 197), JSON.stringify(t.machine.moves));
   });
 });
 
@@ -359,11 +359,11 @@ describe("Shockspot entry point", () => {
 
   it("reports nothing found and can be stopped", async () => {
     const t = setup();
-    t.device.setSettings({ strokeMm: 100 });
+    t.device.setSettings({ strokeMm: 200 });
     await connected(t);
     const none = t.device.findEntryPoint();
-    await run(t.clock, 12000, 10);
-    await assert.rejects(none, /Nothing found up to 97 mm/);
+    await run(t.clock, 30000, 10);
+    await assert.rejects(none, /Nothing found up to 197 mm/);
     assert.equal(t.device.probe().phase, "failed");
     assert.equal(t.machine.positionMm, 0);
 

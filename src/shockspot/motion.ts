@@ -18,12 +18,9 @@
 //   shortened to what fits instead of arriving late.
 
 export const HARD_STOP_MARGIN_MM = 3;
-/** the stroke lengths the machine comes in, mm (4, 6, 8, 10, 12 inch) */
+/** the stroke lengths the Shockspot comes in, mm (8 and 12 inch; the actuator family has others, the machine doesn't) */
 export const STROKE_SIZES: readonly { mm: number; label: string }[] = Object.freeze([
-  { mm: 100, label: "4 in (100 mm)" },
-  { mm: 150, label: "6 in (150 mm)" },
   { mm: 200, label: "8 in (200 mm)" },
-  { mm: 250, label: "10 in (250 mm)" },
   { mm: 300, label: "12 in (300 mm)" },
 ]);
 export const ACCEL_HARD_G = 0.5;
