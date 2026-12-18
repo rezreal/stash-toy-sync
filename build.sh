@@ -33,6 +33,7 @@ members = [
     (f"{ROOT}/plugin/{ID}.js",  f"{ID}.js"),
     (f"{ROOT}/plugin/{ID}.css", f"{ID}.css"),
     (f"{ROOT}/plugin/vendor/osr-emu.dist.min.js", "vendor/osr-emu.dist.min.js"),
+    (f"{ROOT}/plugin/vendor/shockspot3d.js", "vendor/shockspot3d.js"),
     (f"{ROOT}/plugin/vendor/osr-emu.LICENSE", "vendor/osr-emu.LICENSE"),
     (f"{ROOT}/plugin/vendor/three.LICENSE", "vendor/three.LICENSE"),
     (f"{ROOT}/plugin/vendor/THIRD_PARTY_NOTICES.md", "vendor/THIRD_PARTY_NOTICES.md"),

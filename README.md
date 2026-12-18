@@ -1018,7 +1018,8 @@ the time left until it, divided by the playback rate (edging slows the video).
 Moves are at least 250 ms apart on Kiiroo and The Handy (XToys' spacing) and
 100 ms on Vorze and ServeU; strokes faster than that are thinned out. The
 mapping's range and invert set the stroke; Strength and Minimum level don't
-apply. Pause, the end of the video and Stop hold the toy where it is. The latency
+apply. Pause, the end of the video and Stop hold the toy where it is. Moves
+are timed through a Web Worker, so a background tab doesn't slow them. The latency
 setting shifts the script as for every device; Bluetooth adds a little delay of
 its own, so a stroker may need a few tens of ms more.
 
@@ -1050,9 +1051,8 @@ again). A dropped link is not retried by itself.
   in. A larger size than the machine has runs it into its end stop.
 - **Entry point** (mm from fully retracted): typed, or found with **Find
   entry point**. The search homes, then moves forward in 5 mm steps; at each
-  step the servo lets go for 80 ms (and the holding brake, unless *Release the
-  brake while finding the entry point* is off, for an upright machine) and the
-  position is read again. Where the machine springs back by 0.3 mm or more, it
+  step the servo lets go for 80 ms (and the holding brake, when *The machine
+  lies flat* is on) and the position is read again. Where the machine springs back by 0.3 mm or more, it
   touches something; 1 mm steps from 8 mm before that pin it down. The machine
   then retracts slowly. **Stop search** (or Stop / Stop all) ends it and
   retracts.
@@ -1064,6 +1064,10 @@ again). A dropped link is not retried by itself.
 - **Deepest at**: script bottom (0, default: a POV video's 0 is all the way
   in) or top (100).
 - **Top speed** (10–500 mm/s, default 300).
+- **Ease in** (0–10 s, default 2.5): see *Pause and easing in*.
+- **The machine lies flat** (default on): a pause lets go, and the entry point
+  search releases the brake. Turn it off when the machine stands upright: with
+  the brake released its rod would drop.
 
 **Mapping.** *Position* gets the main script by default; the scene's range and
 invert apply as for every stroker. *Softness* is optional: a channel mapped to
@@ -1081,10 +1085,21 @@ fast a stroke or the top speed), the stroke is shortened rather than arriving
 late. The controller has no S-curve for these moves (see below), so a soft
 setting is what rounds off the turns.
 
-**Stops and alarms.** Pause, the end of the video, leaving the scene, an edging
-hold, Stop and Stop all brake the machine where it is (the controller's
-deceleration stop). Disconnect brakes, then turns the servo off, so the
-holding brake engages. When the controller raises an alarm (or its emergency
+**Pause and easing in.** Pause and the end of the video brake the machine where
+it is. When it lies flat it then lets go: once it stands, the servo goes off
+and the holding brake is released, so the rod gives way when pushed (the
+controller keeps counting where it is). Upright, it stays held. Play or a seek
+takes hold again first (brake on, servo on, checked; if the servo doesn't come
+back the machine says so and **Reset alarm** homes it). Then it **eases in**:
+for the *Ease in* time after play, a seek or Reset alarm, the acceleration
+starts at the softest (0.05 G) and the speed at 50 mm/s and both rise to the
+settings. Moves still aim at the script's next point on time; those that can't
+get there that softly are shortened, so the strokes grow from small to full
+on the script's beat instead of the machine jumping back in.
+
+**Stops and alarms.** Leaving the scene, an edging hold, Stop and Stop all brake
+the machine where it is (the controller's deceleration stop). Disconnect
+brakes, engages the holding brake and turns the servo off. When the controller raises an alarm (or its emergency
 stop is pressed), Toy Sync sends nothing more and says so; **Reset alarm** (on
 its card and in the navbar menu) resets, turns the servo on and homes again;
 playback goes on with the next play or seek.
@@ -1098,6 +1113,23 @@ The maker's S-motion exists only for moves stored in the controller's position
 table, which can't follow a script. So every move is a trapezoid; rod softens
 the start of each move by sending a few slower moves first, Toy Sync by a
 lower acceleration.
+
+**3D preview.** The scene's Interactive tab has **Show 3D preview** for the
+Shockspot, as for TCode: the machine in 3D (drag to rotate, scroll to zoom)
+with rings at the entry point (green) and the depth (orange), and in red what
+the chosen depth asks for beyond the stroke; the rod turns blue while the
+machine has let go. Under it a timeline shows the script for the next 4 s and
+the rod's path over the last 2 s, so shortened strokes and easing in show. With
+the machine connected it mirrors the machine; without one it simulates it with
+the same settings, moves, pauses and easing (Test works too). The view is a
+bundle of its own (`vendor/shockspot3d.js`, three.js inside, ~520 KB, ~135 KB
+compressed) loaded only when first opened. It draws only when the rod moves
+or the view is dragged; the timeline redraws at most 20 times a second.
+
+**Background tabs.** Browsers hold a hidden tab's timers back to about once a
+second. The Shockspot and the Bluetooth strokers time their moves and status
+reads through a small shared Web Worker (as the Coyote does its packets), so
+stash playing in a background tab or window doesn't slow them down.
 
 Not tested by the author on the machine through Toy Sync; the protocol is the
 one rod uses on the hardware.

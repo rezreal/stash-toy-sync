@@ -28,6 +28,7 @@ import type {
 } from "../devices/types.ts";
 import { findChannel, STROKE_CHANNEL } from "../mapping/channels.ts";
 import { applyChannelMap, clamp, num } from "../tcode/core.ts";
+import { deviceTimers } from "../util/bgtimers.ts";
 import { createListeners } from "../util/timers.ts";
 import { IDLE, nextMove, type PlannerState, type Point } from "./planner.ts";
 import type { BleStrokerProtocol } from "./protocols.ts";
@@ -123,7 +124,8 @@ export function createStroker(info: { kind: DeviceKind; label: string }, ctx: Dr
   const p = info;
   const inst = ctx.instance;
   const first = !inst || inst.ordinal <= 1;
-  const timers = ctx.timers;
+  // worker-backed in the browser: a background tab doesn't slow the strokes down
+  const timers = deviceTimers(ctx.timers);
   const statuses = createListeners<DeviceStatus>();
   let lastEmitted = "";
 

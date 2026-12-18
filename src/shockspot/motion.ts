@@ -16,6 +16,11 @@
 //   braking at that acceleration takes exactly T; when even that can't cover
 //   the distance (too soft or too fast for the stroke), the move is
 //   shortened to what fits instead of arriving late.
+// - Easing in: after a pause, a seek or a reset the machine starts out soft
+//   and slow (EASE_START_SOFTNESS, EASE_START_SPEED) and reaches the set
+//   softness and top speed over easeInS seconds. Soft moves that can't
+//   cover a stroke in time are shortened, so the strokes grow from small to
+//   full while staying on the script's beat.
 
 export const HARD_STOP_MARGIN_MM = 3;
 /** the stroke lengths the Shockspot comes in, mm (8 and 12 inch; the actuator family has others, the machine doesn't) */
@@ -27,6 +32,10 @@ export const ACCEL_HARD_G = 0.5;
 export const ACCEL_SOFT_G = 0.05;
 export const MAX_SPEED_LIMIT = 500;
 export const MIN_SPEED_SETTING = 10;
+/** easing in starts at this softness and speed */
+export const EASE_START_SOFTNESS = 100;
+export const EASE_START_SPEED = 50;
+export const MAX_EASE_IN_S = 10;
 const G_MM_S2 = 9806.65;
 
 export type DeepAt = "bottom" | "top";
@@ -43,8 +52,14 @@ export interface ShockspotSettings {
   /** 0 (snappy) .. 100 (soft), where no script channel and no scene sets it */
   softness: number;
   deepAt: DeepAt;
-  /** release the holding brake while probing for the entry point (off for an upright machine) */
-  probeReleasesBrake: boolean;
+  /**
+   * the machine lies flat: a pause lets go (servo off, holding brake released)
+   * and the entry point search releases the brake; off for an upright machine,
+   * whose rod would drop
+   */
+  liesFlat: boolean;
+  /** seconds to ease in after a pause, a seek or a reset; 0 = off */
+  easeInS: number;
 }
 
 export const DEFAULT_SETTINGS: ShockspotSettings = Object.freeze({
@@ -54,7 +69,8 @@ export const DEFAULT_SETTINGS: ShockspotSettings = Object.freeze({
   maxSpeed: 300,
   softness: 50,
   deepAt: "bottom",
-  probeReleasesBrake: true,
+  liesFlat: true,
+  easeInS: 2.5,
 });
 
 const num = (v: unknown): number | undefined => {
@@ -80,7 +96,9 @@ export function normalizeSettings(raw: unknown): ShockspotSettings {
     maxSpeed: Math.round(clamp(num(o.maxSpeed) ?? d.maxSpeed, MIN_SPEED_SETTING, MAX_SPEED_LIMIT)),
     softness: Math.round(clamp(num(o.softness) ?? d.softness, 0, 100)),
     deepAt: o.deepAt === "top" ? "top" : "bottom",
-    probeReleasesBrake: typeof o.probeReleasesBrake === "boolean" ? o.probeReleasesBrake : d.probeReleasesBrake,
+    // probeReleasesBrake: the name before it also covered the pause
+    liesFlat: typeof o.liesFlat === "boolean" ? o.liesFlat : typeof o.probeReleasesBrake === "boolean" ? o.probeReleasesBrake : d.liesFlat,
+    easeInS: round1(clamp(num(o.easeInS) ?? d.easeInS, 0, MAX_EASE_IN_S)),
   };
 }
 
@@ -174,4 +192,55 @@ export function planMove(fromMm: number, toMm: number, ms: number, accelG: numbe
   const disc = a * a * T * T - 4 * a * d;
   const v = (a * T - Math.sqrt(Math.max(0, disc))) / 2;
   return { targetMm: toMm, speed: Math.max(0.01, Math.min(vmax, v)), accelG, shortened: false };
+}
+
+/** how far easing in has come, 0..1, `sinceMs` after it started; 1 when easing is off */
+export function easeFactor(sinceMs: number, easeInS: number): number {
+  if (!(easeInS > 0)) return 1;
+  if (!Number.isFinite(sinceMs)) return 1;
+  return clamp(sinceMs / (easeInS * 1000), 0, 1);
+}
+
+/** the acceleration (G) and top speed (mm/s) while easing in, at factor f (1 = the settings') */
+export function easedLimits(softness: number, maxSpeed: number, f: number): { accelG: number; maxSpeed: number } {
+  const k = clamp(Number.isFinite(f) ? f : 1, 0, 1);
+  const soft = EASE_START_SOFTNESS + (softness - EASE_START_SOFTNESS) * k;
+  const start = Math.min(EASE_START_SPEED, maxSpeed);
+  return { accelG: accelForSoftness(soft), maxSpeed: start + (maxSpeed - start) * k };
+}
+
+/**
+ * Where a trapezoid move from `fromMm` to `toMm` at `speed` mm/s and
+ * `accelG` is `elapsedMs` after it started: the controller's own profile,
+ * used to follow the machine between status reads and to simulate it.
+ */
+export function trapezoidAt(fromMm: number, toMm: number, speed: number, accelG: number, elapsedMs: number): number {
+  const d = Math.abs(toMm - fromMm);
+  if (d < 1e-9 || !(elapsedMs > 0)) return fromMm;
+  const dir = toMm >= fromMm ? 1 : -1;
+  const a = Math.max(1e-6, accelG) * G_MM_S2;
+  const t = elapsedMs / 1000;
+  let v = Math.max(0.01, speed);
+  // too short to reach the speed: a triangle
+  if (d < (v * v) / a) v = Math.sqrt(a * d);
+  const ta = v / a;
+  const tc = (d - v * ta) / v;
+  let s: number;
+  if (t <= ta) s = 0.5 * a * t * t;
+  else if (t <= ta + tc) s = 0.5 * v * ta + v * (t - ta);
+  else if (t < 2 * ta + tc) {
+    const r = 2 * ta + tc - t;
+    s = d - 0.5 * a * r * r;
+  } else s = d;
+  return fromMm + dir * clamp(s, 0, d);
+}
+
+/** how long that move takes, ms */
+export function trapezoidMs(fromMm: number, toMm: number, speed: number, accelG: number): number {
+  const d = Math.abs(toMm - fromMm);
+  if (d < 1e-9) return 0;
+  const a = Math.max(1e-6, accelG) * G_MM_S2;
+  let v = Math.max(0.01, speed);
+  if (d < (v * v) / a) v = Math.sqrt(a * d);
+  return ((2 * v) / a + (d - (v * v) / a) / v) * 1000;
 }

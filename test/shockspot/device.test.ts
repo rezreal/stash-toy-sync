@@ -2,7 +2,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { PlaybackClock, PlaybackEvent } from "../../src/devices/types.ts";
-import { createShockspot, MSG_NO_ANSWER, PORT_KEY, SETTINGS_KEY, type ShockspotDevice } from "../../src/shockspot/device.ts";
+import { createShockspot, MSG_NO_ANSWER, MSG_NO_HOLD, PORT_KEY, SETTINGS_KEY, type ShockspotDevice } from "../../src/shockspot/device.ts";
 import {
   COIL_ALARM_RESET,
   COIL_BRAKE_RELEASE,
@@ -170,7 +170,7 @@ describe("Shockspot connection", () => {
     const t = setup();
     await connected(t);
     const coils = t.machine.coils.map(([a, on]) => `${a.toString(16)}:${on ? 1 : 0}`);
-    assert.deepEqual(coils, ["407:1", "407:0", "427:1", "403:1", "40b:0", "40b:1"]);
+    assert.deepEqual(coils, ["407:1", "407:0", "427:1", "408:0", "403:1", "40b:0", "40b:1"]);
     assert.equal(t.machine.positionMm, 0, "homed");
     assert.equal(t.machine.modbus, true);
     assert.ok(t.storage.getItem(PORT_KEY));
@@ -199,6 +199,7 @@ describe("Shockspot connection", () => {
     assert.deepEqual(t.machine.coils, [
       [COIL_DECEL_STOP, true],
       [COIL_DECEL_STOP, false],
+      [COIL_BRAKE_RELEASE, false],
       [COIL_SERVO, false],
     ]);
     assert.equal(t.device.status().connection, "disconnected");
@@ -234,7 +235,7 @@ describe("Shockspot playback", () => {
 
   it("maps the main script to position and moves between the entry point and the depth", async () => {
     const t = setup();
-    t.device.setSettings({ originMm: 40, depthMm: 100, softness: 0 });
+    t.device.setSettings({ originMm: 40, depthMm: 100, softness: 0, easeInS: 0 });
     await connected(t);
     const video = new TestVideo();
     const program = fakeProgram({ clock: video, script, device: t.device });
@@ -264,7 +265,7 @@ describe("Shockspot playback", () => {
 
   it("takes softness from a mapped channel, else the scene, else the device", async () => {
     const t = setup();
-    t.device.setSettings({ softness: 100 });
+    t.device.setSettings({ softness: 100, easeInS: 0 });
     await connected(t);
     const video = new TestVideo();
     const start = async (options?: Record<string, unknown>, soft = false) => {
@@ -317,7 +318,7 @@ describe("Shockspot playback", () => {
 
   it("never sends a target past the end-stop margin", async () => {
     const t = setup();
-    t.device.setSettings({ strokeMm: 200, originMm: 160, depthMm: 80, softness: 0 });
+    t.device.setSettings({ strokeMm: 200, originMm: 160, depthMm: 80, softness: 0, easeInS: 0 });
     await connected(t);
     const video = new TestVideo();
     t.device.setProgram(fakeProgram({ clock: video, script, device: t.device }));
@@ -348,13 +349,13 @@ describe("Shockspot entry point", () => {
 
   it("keeps the brake on while probing when asked (upright machine)", async () => {
     const t = setup();
-    t.device.setSettings({ probeReleasesBrake: false });
+    t.device.setSettings({ liesFlat: false });
     await connected(t);
     t.machine.wallMm = 12;
     const found = t.device.findEntryPoint();
     await run(t.clock, 6000, 5);
     assert.equal(await found, 13);
-    assert.ok(!t.machine.coils.some(([a]) => a === COIL_BRAKE_RELEASE));
+    assert.ok(!t.machine.coils.some(([a, on]) => a === COIL_BRAKE_RELEASE && on));
   });
 
   it("reports nothing found and can be stopped", async () => {
@@ -372,5 +373,129 @@ describe("Shockspot entry point", () => {
     t.device.stopNow();
     await run(t.clock, 800, 5);
     await assert.rejects(stopped, /Stopped/);
+  });
+});
+
+describe("Shockspot pause and easing in", () => {
+  const script = { actions: Array.from({ length: 40 }, (_, i) => ({ at: i * 400, pos: i % 2 ? 100 : 0 })) };
+
+  async function playing(settings: Parameters<ShockspotDevice["setSettings"]>[0]) {
+    const t = setup();
+    t.device.setSettings(settings);
+    await connected(t);
+    const video = new TestVideo();
+    t.device.setProgram(fakeProgram({ clock: video, script, device: t.device }));
+    const advance = async (ms: number) => {
+      for (let i = 0; i < ms / 10; i++) {
+        if (video.on) video.t += 10;
+        await run(t.clock, 10, 5);
+      }
+    };
+    const play = async () => {
+      video.on = true;
+      video.emit("play");
+    };
+    const pause = async () => {
+      video.on = false;
+      video.emit("pause");
+    };
+    return { ...t, video, advance, play, pause };
+  }
+
+  it("lets go on pause when it lies flat, and takes hold again on play before moving", async () => {
+    const t = await playing({ easeInS: 0, softness: 0 });
+    await t.play();
+    await t.advance(300);
+    t.machine.coils = [];
+    await t.pause();
+    await t.advance(200);
+    assert.deepEqual(t.machine.coils.slice(-2), [
+      [COIL_SERVO, false],
+      [COIL_BRAKE_RELEASE, true],
+    ]);
+    assert.equal(t.device.position().grip, "free");
+    // pushed while loose: the position follows the machine
+    t.machine.positionMm = 30;
+    await t.advance(200);
+    assert.equal(t.device.position().mm, 30);
+    t.machine.coils = [];
+    t.machine.moves = [];
+    await t.play();
+    await t.advance(400);
+    assert.deepEqual(t.machine.coils.slice(0, 2), [
+      [COIL_BRAKE_RELEASE, false],
+      [COIL_SERVO, true],
+    ]);
+    assert.equal(t.device.position().grip, "held");
+    assert.ok(t.machine.moves.length > 0, "moving again");
+  });
+
+  it("only brakes on pause when it stands upright", async () => {
+    const t = await playing({ easeInS: 0, liesFlat: false });
+    await t.play();
+    await t.advance(300);
+    t.machine.coils = [];
+    await t.pause();
+    await t.advance(300);
+    assert.ok(!t.machine.coils.some(([a]) => a === COIL_SERVO || a === COIL_BRAKE_RELEASE), JSON.stringify(t.machine.coils));
+    assert.equal(t.device.position().grip, "held");
+  });
+
+  it("reports when the machine doesn't take hold again, and Reset alarm recovers", async () => {
+    const t = await playing({ easeInS: 0 });
+    await t.play();
+    await t.advance(200);
+    await t.pause();
+    await t.advance(200);
+    // the servo won't come on
+    const orig = t.machine.servo;
+    Object.defineProperty(t.machine, "servo", { get: () => false, set: () => undefined, configurable: true });
+    await t.play();
+    await t.advance(300);
+    assert.equal(t.device.status().message, MSG_NO_HOLD);
+    assert.ok(t.device.actions().some((a) => a.id === "reset"));
+    delete (t.machine as { servo?: boolean }).servo;
+    t.machine.servo = orig;
+  });
+
+  it("eases in: the first moves after play are soft and slow, then full", async () => {
+    const t = await playing({ easeInS: 2, softness: 0, originMm: 0, depthMm: 150, maxSpeed: 500 });
+    await t.play();
+    await t.advance(3000);
+    const early = t.machine.moves.slice(0, 2);
+    const late = t.machine.moves.slice(-2);
+    assert.ok(early[0]!.accel <= 0.06, `starts soft: ${JSON.stringify(early)}`);
+    assert.ok(early[0]!.speed <= 50.5, "starts slow");
+    assert.equal(late[late.length - 1]!.accel, 0.5, "full softness 0 after easing in");
+    const span = (ms: typeof early) => Math.abs(ms[0]!.mm - ms[1]!.mm);
+    assert.ok(span(early) < span(late), `strokes grow: ${span(early)} -> ${span(late)}`);
+  });
+});
+
+describe("Shockspot simulation", () => {
+  it("follows the script without a machine while the preview asks for it", async () => {
+    const clock = new FakeClock();
+    const { ctx } = fakeContext({}, clock);
+    const device = createShockspot(ctx, { serial: null, storage: new MemStorage() });
+    device.setSettings({ originMm: 20, depthMm: 100, easeInS: 0, softness: 0 });
+    const video = new TestVideo();
+    device.setProgram(fakeProgram({ clock: video, script: { actions: [{ at: 0, pos: 100 }, { at: 1000, pos: 0 }] }, device }));
+    video.on = true;
+    video.emit("play");
+    await run(clock, 100);
+    assert.equal(device.position().mm, 0, "nothing without simulate()");
+    device.simulate(true);
+    for (let i = 0; i < 100; i++) {
+      video.t += 10;
+      await run(clock, 10, 5);
+    }
+    const p = device.position();
+    assert.equal(p.virtual, true);
+    assert.ok(Math.abs(p.mm - 120) < 1, `at the deep end on time: ${p.mm}`);
+    video.on = false;
+    video.emit("pause");
+    assert.equal(device.position().grip, "free");
+    device.simulate(false);
+    assert.equal(device.position().virtual, false);
   });
 });

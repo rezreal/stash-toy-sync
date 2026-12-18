@@ -1,11 +1,20 @@
 // The Shockspot's settings:
 // - SettingsPanel on /toysync (props { device }): machine size, the entry
 //   point (typed, or found by Find entry point), the depth beyond it, top
-//   speed, softness, which end of the script is deep, and a Test stroke. A
-//   depth that doesn't fit beyond the entry point is pointed out.
+//   speed, softness, easing in, whether the machine lies flat, which end of
+//   the script is deep, and a Test stroke. A depth that doesn't fit beyond the
+//   entry point is pointed out.
 // - SceneSoftnessPanel on the scene tab (props { device, options, setOptions }):
 //   this scene's softness; empty uses the device's.
-import { reachWarning, readSoftness, STROKE_SIZES, MAX_SPEED_LIMIT, MIN_SPEED_SETTING, type ShockspotSettings } from "./motion.ts";
+import {
+  MAX_EASE_IN_S,
+  MAX_SPEED_LIMIT,
+  MIN_SPEED_SETTING,
+  reachWarning,
+  readSoftness,
+  STROKE_SIZES,
+  type ShockspotSettings,
+} from "./motion.ts";
 import type { ShockspotDevice } from "./device.ts";
 
 function useDevice(device: ShockspotDevice): void {
@@ -164,15 +173,18 @@ export function SettingsPanel(props: { device: ShockspotDevice }) {
       <Row label="Softness (%)" htmlFor={id("soft")} hint="0 = snappy turns, 100 = soft; used when no script channel and no scene sets it">
         <NumberField id={id("soft")} label="Softness (%)" value={s.softness} min={0} max={100} step={5} onChange={(v) => v !== undefined && set({ softness: v })} />
       </Row>
+      <Row label="Ease in (s)" htmlFor={id("ease")} hint="after a pause or a jump: starts soft and slow, full strokes after this long; 0 = off">
+        <NumberField id={id("ease")} label="Ease in (s)" value={s.easeInS} min={0} max={MAX_EASE_IN_S} step={0.5} onChange={(v) => v !== undefined && set({ easeInS: v })} />
+      </Row>
       <div className="toysync-row">
         <label className="mb-0">
-          <input
-            type="checkbox"
-            checked={s.probeReleasesBrake}
-            onChange={(e) => set({ probeReleasesBrake: e.target.checked })}
-          />{" "}
-          Release the brake while finding the entry point (turn off when the machine stands upright)
+          <input type="checkbox" checked={s.liesFlat} onChange={(e) => set({ liesFlat: e.target.checked })} /> The
+          machine lies flat
         </label>
+        <span className="toysync-muted toysync-small">
+          On pause it lets go (servo off, brake released) so the rod gives way, and the entry point search releases
+          the brake. Turn off when it stands upright: the rod would drop.
+        </span>
       </div>
       <div className="toysync-row">
         <button

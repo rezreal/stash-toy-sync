@@ -15,8 +15,20 @@
 //   then the status poll every POLL_MS. Moves replace each other while
 //   waiting (only the newest one is sent).
 // - Pause, the end, a closed scene, stopNow() and the edging hold brake the
-//   machine where it is (deceleration stop). Disconnect brakes, then turns the
-//   servo off (the holding brake engages) and closes the port.
+//   machine where it is (deceleration stop). On a machine that lies flat
+//   (setting liesFlat) a pause or the end then lets go: once it stands, the
+//   servo goes off and the holding brake is released, so the rod gives way.
+//   Play or a seek takes hold again (brake on, servo on, checked) before the
+//   first move. Disconnect brakes, engages the holding brake, turns the servo
+//   off and closes the port.
+// - Easing in: after play, a seek, taking hold again or a reset the moves
+//   start soft and slow and reach the set softness and top speed over
+//   easeInS seconds (motion.ts).
+// - Timers: worker-backed in the browser (util/bgtimers.ts), so a background
+//   tab doesn't slow the moves or the status reads down.
+// - Virtual: while the 3D preview is open and no machine is connected
+//   (simulate(true)), playback and Test drive a simulated machine with the
+//   same moves, softness, easing and pauses; position() reports it.
 // - An alarm stops everything until Reset alarm (an action, also in the
 //   navbar menu): reset, servo on, home again; playback goes on with the
 //   next play or seek, not by itself.
@@ -46,6 +58,7 @@ import { IDLE, nextMove, positionAt, type PlannerState, type Point } from "../bl
 import { applyChannelMap, clamp, num } from "../tcode/core.ts";
 import { portClaimKey, portId } from "../tcode/engine.ts";
 import type { SerialLike, SerialPortLike } from "../tcode/serial.d.ts";
+import { deviceTimers } from "../util/bgtimers.ts";
 import { createListeners } from "../util/timers.ts";
 import { openModbusLink, type ModbusLink } from "./link.ts";
 import {
@@ -65,8 +78,9 @@ import {
   type Status,
 } from "./modbus.ts";
 import {
-  accelForSoftness,
   DEFAULT_SETTINGS,
+  easedLimits,
+  easeFactor,
   HARD_STOP_MARGIN_MM,
   normalizeSettings,
   planMove,
@@ -75,6 +89,8 @@ import {
   reach,
   STROKE_SIZES,
   targetMm,
+  trapezoidAt,
+  trapezoidMs,
   type ShockspotSettings,
 } from "./motion.ts";
 
@@ -117,6 +133,24 @@ export const MSG_PORT_BUSY = "This port is already open (another plugin, tab or 
 export const MSG_UNPLUGGED = "The USB adapter was unplugged.";
 export const MSG_HOMING = "Homing: the machine retracts fully…";
 export const MSG_HOME_FAILED = "Homing didn't finish. Make sure nothing blocks the machine, then connect again.";
+export const MSG_NO_HOLD = "The machine didn't take hold again after the pause. Press Reset alarm (it homes again).";
+/** waiting for the machine to stand before letting go, at most */
+export const STAND_TIMEOUT_MS = 800;
+
+/** held: the servo holds the rod; free: servo off (and the brake released on a flat machine) */
+export type Grip = "held" | "releasing" | "free" | "engaging";
+
+export interface ShockspotPosition {
+  /** where the rod is (or is estimated to be), mm from home */
+  mm: number;
+  grip: Grip;
+  /** a real machine is connected */
+  connected: boolean;
+  /** the simulated machine of the preview drives this */
+  virtual: boolean;
+  /** easing in, 0..1 (1 = full) */
+  ease: number;
+}
 
 export type ProbePhase = "idle" | "running" | "done" | "failed";
 export interface ProbeState {
@@ -141,6 +175,10 @@ export interface ShockspotDevice extends SelfTimedDevice {
   machine(): Status | undefined;
   /** the script's points (position 0..1), empty without a program */
   points(): readonly Point[];
+  /** the rod now, real or simulated */
+  position(): ShockspotPosition;
+  /** drive a simulated machine while no real one is connected (the 3D preview) */
+  simulate(on: boolean): void;
   resume(): Promise<void>;
   actions(): readonly DeviceAction[];
   dispose(): void;
@@ -152,6 +190,7 @@ export interface ShockspotOptions {
   /** React components handed in by register.ts */
   settingsPanel?: unknown;
   sceneOptionsPanel?: unknown;
+  preview?: unknown;
 }
 
 function navigatorSerial(): SerialLike | undefined {
@@ -187,7 +226,8 @@ class ProbeCancelled extends Error {}
 export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {}): ShockspotDevice {
   const inst = ctx.instance;
   const first = !inst || inst.ordinal <= 1;
-  const timers = ctx.timers;
+  // worker-backed in the browser: a background tab doesn't hold the moves back
+  const timers = deviceTimers(ctx.timers);
   const serial = opts.serial === null ? undefined : (opts.serial ?? navigatorSerial());
   const storage = opts.storage === null ? undefined : (opts.storage ?? defaultStorage());
   const portKey = instanceStorageKey(PORT_KEY, inst);
@@ -223,8 +263,14 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
   let plan: PlannerState = IDLE;
   let halted = false;
   let testing = false;
-  /** the last move, for estimating where the machine is between polls */
-  let move = { start: -Infinity, fromMm: 0, toMm: 0, ms: 1 };
+  /** the last move, for estimating where the machine is between polls (and for the simulation) */
+  let move = { start: -Infinity, fromMm: 0, toMm: 0, speed: 1, accelG: 0.3 };
+  let grip: Grip = "held";
+  /** a pause asked to let go; play or a seek clears it */
+  let wantFree = false;
+  /** when easing in started */
+  let easeFrom = -Infinity;
+  let virtual = false;
 
   function loadSettings(): ShockspotSettings {
     try {
@@ -236,16 +282,23 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
   }
 
   const busy = () => connection === "connected" || connection === "connecting";
-  const ready = () => connection === "connected" && !!link && !homing && !alarmed && probe.phase !== "running";
+  const simulating = () => virtual && !busy();
+  const ready = () =>
+    simulating() || (connection === "connected" && !!link && !homing && !alarmed && probe.phase !== "running");
 
+  const still = (mm: number) => ({ start: -Infinity, fromMm: mm, toMm: mm, speed: 1, accelG: 0.3 });
+  function moveDone(): boolean {
+    return ctx.now() - move.start >= trapezoidMs(move.fromMm, move.toMm, move.speed, move.accelG);
+  }
   function estimateMm(): number {
-    const t = (ctx.now() - move.start) / move.ms;
-    if (!(t < 1)) {
+    // let go: wherever it is pushed
+    if (grip !== "held" && machine && !simulating()) return machine.positionMm;
+    if (moveDone()) {
       // settled: trust the machine's own reading when it has one
-      if (machine && !machine.moving) return machine.positionMm;
+      if (machine && !machine.moving && !simulating()) return machine.positionMm;
       return move.toMm;
     }
-    return move.fromMm + (move.toMm - move.fromMm) * Math.max(0, t);
+    return trapezoidAt(move.fromMm, move.toMm, move.speed, move.accelG, ctx.now() - move.start);
   }
 
   function status(): DeviceStatus {
@@ -319,6 +372,14 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
           await pulse(COIL_DECEL_STOP);
           continue;
         }
+        if (wantFree && grip === "held" && !alarmed && !homing) {
+          await letGo();
+          continue;
+        }
+        if (!wantFree && (grip === "free" || grip === "releasing") && !alarmed) {
+          await takeHold();
+          continue;
+        }
         if (pendingMove) {
           const m = pendingMove;
           pendingMove = undefined;
@@ -355,6 +416,52 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
   }
   const kick = () => wakePump?.();
 
+  /** once the machine stands: servo off, and on a flat machine the brake released */
+  async function letGo(): Promise<void> {
+    grip = "releasing";
+    emit();
+    const until = ctx.now() + STAND_TIMEOUT_MS;
+    for (;;) {
+      const s = await readStatus();
+      if (!s.moving || ctx.now() >= until) break;
+      await sleep(40);
+      if (!wantFree) {
+        grip = "held";
+        return;
+      }
+    }
+    await coil(COIL_SERVO, false);
+    if (settings.liesFlat) await coil(COIL_BRAKE_RELEASE, true);
+    grip = "free";
+    emit();
+  }
+
+  /** brake on, servo on, and check that it holds; then ease in from where the rod is */
+  async function takeHold(): Promise<void> {
+    grip = "engaging";
+    emit();
+    try {
+      await coil(COIL_BRAKE_RELEASE, false);
+      await coil(COIL_SERVO, true);
+      await sleep(100);
+      const s = await readStatus();
+      if (!s.servoOn) throw new Error(MSG_NO_HOLD);
+      move = still(s.positionMm);
+      grip = "held";
+      plan = IDLE;
+      easeFrom = ctx.now();
+    } catch (e) {
+      // Reset alarm runs the full start-up (brake, servo, homing)
+      grip = "free";
+      alarmed = true;
+      halted = true;
+      message = e instanceof Error && e.message === MSG_NO_HOLD ? MSG_NO_HOLD : `${MSG_NO_HOLD} (${errText(e)})`;
+      throw e;
+    } finally {
+      emit();
+    }
+  }
+
   // ---- connecting ------------------------------------------------------------------
 
   async function home(): Promise<void> {
@@ -369,7 +476,7 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
       for (;;) {
         const s = await readStatus();
         if (s.homed && !s.homing && !s.moving) {
-          move = { start: -Infinity, fromMm: s.positionMm, toMm: s.positionMm, ms: 1 };
+          move = still(s.positionMm);
           return;
         }
         if (s.alarm !== 0) throw new Error(`Alarm ${alarmText(s.alarm)} while homing.`);
@@ -386,7 +493,10 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
   async function startUp(): Promise<void> {
     await pulse(COIL_ALARM_RESET);
     await coil(COIL_MODBUS, true);
+    await coil(COIL_BRAKE_RELEASE, false);
     await coil(COIL_SERVO, true);
+    grip = "held";
+    wantFree = false;
     await sleep(100);
     alarmed = false;
     message = undefined;
@@ -419,6 +529,8 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
     port = p;
     machine = undefined;
     alarmed = false;
+    grip = "held";
+    wantFree = false;
     l.onLost(() => {
       if (gen === generation) void cleanup(MSG_UNPLUGGED);
     });
@@ -463,6 +575,8 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
     pendingStop = false;
     homing = false;
     alarmed = false;
+    grip = "held";
+    wantFree = false;
     probeCancel = true;
     kick();
     plan = IDLE;
@@ -482,27 +596,50 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
     return readSoftness(program?.options?.softness) ?? settings.softness;
   }
 
-  /** queues a move to mm from home within ms */
-  function goTo(toMm: number, ms: number, softness: number): void {
+  const easeNow = () => easeFactor(ctx.now() - easeFrom, settings.easeInS);
+
+  /** queues a move to mm from home within ms, eased in by factor ease (1 = the full settings) */
+  function goTo(toMm: number, ms: number, softness: number, ease = 1): void {
     const from = estimateMm();
     const limit = settings.strokeMm - HARD_STOP_MARGIN_MM;
-    const m = planMove(from, clamp(toMm, 0, limit), ms, accelForSoftness(softness), settings.maxSpeed);
-    pendingMove = { targetMm: clamp(m.targetMm, 0, limit), speed: m.speed, accelG: m.accelG };
-    move = { start: ctx.now(), fromMm: from, toMm: pendingMove.targetMm, ms: Math.max(1, ms) };
+    const lim = easedLimits(softness, settings.maxSpeed, ease);
+    const m = planMove(from, clamp(toMm, 0, limit), ms, lim.accelG, lim.maxSpeed);
+    const target = clamp(m.targetMm, 0, limit);
+    if (link) pendingMove = { targetMm: target, speed: m.speed, accelG: m.accelG };
+    move = { start: ctx.now(), fromMm: from, toMm: target, speed: m.speed, accelG: m.accelG };
     kick();
     emit();
+  }
+
+  /** a pause: let go on a flat machine (real or simulated) */
+  function requestFree(): void {
+    if (!settings.liesFlat) return;
+    wantFree = true;
+    if (simulating()) grip = "free";
+    kick();
+    emit();
+  }
+  /** play, a seek, a test: hold again (the pump does it on the machine) */
+  function requestHold(): void {
+    wantFree = false;
+    if (simulating() && grip !== "held") {
+      grip = "held";
+      plan = IDLE;
+      easeFrom = ctx.now();
+    }
+    kick();
   }
 
   /** brake where the machine is now */
   function hold(): void {
     plan = IDLE;
     pendingMove = undefined;
-    if (!link) return;
-    const moving = ctx.now() - move.start < move.ms || !!machine?.moving;
+    if (!link && !simulating()) return;
+    const moving = !moveDone() || !!machine?.moving;
     if (!moving) return;
     const here = estimateMm();
-    move = { start: -Infinity, fromMm: here, toMm: here, ms: 1 };
-    pendingStop = true;
+    move = still(here);
+    if (link) pendingStop = true;
     kick();
     emit();
   }
@@ -514,14 +651,14 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
     if (!shouldTick()) return;
     tickTimer = timers.setTimeout(tick, TICK_MS);
     const prog = program!;
-    if (halted || testing || points.length === 0 || !prog.clock.playing()) return;
+    if (halted || testing || grip !== "held" || wantFree || points.length === 0 || !prog.clock.playing()) return;
     const t = prog.clock.scriptMs();
     if (t === undefined) return;
     const r = prog.clock.rate?.();
     const now = ctx.now();
     const mv = nextMove(points, t, now, typeof r === "number" ? r : 1, plan, MIN_MOVE_INTERVAL_MS);
     if (!mv) return;
-    goTo(targetMm(mv.to, settings), mv.ms, softnessAt(t));
+    goTo(targetMm(mv.to, settings), mv.ms, softnessAt(t), easeNow());
     plan = { headingAt: mv.at, sentAt: now };
   }
 
@@ -534,15 +671,23 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
   }
 
   function onClock(e: PlaybackEvent): void {
-    if (e === "play" || e === "seek") halted = alarmed;
+    if (e === "play" || e === "seek") {
+      halted = alarmed;
+      easeFrom = ctx.now();
+      requestHold();
+    }
     if (e === "play" || e === "seek" || e === "scene") plan = IDLE;
-    if (e === "pause" || e === "ended") hold();
+    if (e === "pause" || e === "ended") {
+      hold();
+      requestFree();
+    }
   }
 
   function sweep(): void {
     if (!ready() || testing) return;
     testing = true;
     plan = IDLE;
+    requestHold();
     const r = reach(settings);
     const soft = softnessAt(program?.clock.scriptMs());
     goTo(settings.originMm, TEST_STROKE_MS, soft);
@@ -582,13 +727,13 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
       changes.emit();
       emit();
       await coil(COIL_SERVO, false);
-      if (settings.probeReleasesBrake) await coil(COIL_BRAKE_RELEASE, true);
+      if (settings.liesFlat) await coil(COIL_BRAKE_RELEASE, true);
       await sleep(PROBE.releaseMs);
       let free = at;
       try {
         free = (await readStatus()).positionMm;
       } finally {
-        if (settings.probeReleasesBrake) await coil(COIL_BRAKE_RELEASE, false);
+        if (settings.liesFlat) await coil(COIL_BRAKE_RELEASE, false);
         await coil(COIL_SERVO, true);
       }
       await sleep(PROBE.settleMs);
@@ -604,10 +749,12 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
     testing = false;
     probe = { phase: "running", message: "Finding the entry point: homing…" };
     pumpPaused = true;
+    wantFree = false;
     changes.emit();
     emit();
     const gen = generation;
     try {
+      if (grip !== "held") await takeHold();
       await home();
       const max = settings.strokeMm - HARD_STOP_MARGIN_MM;
       const coarse = await scan(PROBE.coarseStepMm, PROBE.coarseStepMm, max);
@@ -615,7 +762,7 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
       const fine = (await scan(PROBE.fineStepMm, Math.max(0, coarse - PROBE.fineBackMm), coarse)) ?? coarse;
       const origin = Math.round(fine * 10) / 10;
       await moveAndWait(0, PROBE.returnSpeed);
-      move = { start: -Infinity, fromMm: 0, toMm: 0, ms: 1 };
+      move = still(0);
       setSettings({ originMm: origin });
       probe = { phase: "done", message: `Entry point found at ${origin} mm.` };
       return origin;
@@ -651,6 +798,7 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
       // stays still until the next play or seek
       halted = true;
       plan = IDLE;
+      easeFrom = ctx.now();
     } catch (e) {
       message = errText(e);
     } finally {
@@ -663,6 +811,8 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
 
   function setSettings(patch: Partial<ShockspotSettings>): boolean {
     settings = normalizeSettings({ ...settings, ...patch });
+    // standing upright now: take hold again rather than leave it loose
+    if (!settings.liesFlat && wantFree) requestHold();
     let ok = true;
     try {
       if (storage) storage.setItem(settingsKey, JSON.stringify(settings));
@@ -731,6 +881,8 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
         try {
           await l.request(writeCoil(COIL_DECEL_STOP, true));
           await l.request(writeCoil(COIL_DECEL_STOP, false));
+          // never leave the brake released behind a closed port
+          await l.request(writeCoil(COIL_BRAKE_RELEASE, false));
           // servo off: the holding brake engages
           await l.request(writeCoil(COIL_SERVO, false));
         } catch {
@@ -802,6 +954,26 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
     probe: () => probe,
     machine: () => machine,
     points: () => points,
+    position: () => ({
+      mm: estimateMm(),
+      grip,
+      connected: connection === "connected",
+      virtual: simulating(),
+      ease: easeNow(),
+    }),
+    simulate(on: boolean) {
+      if (virtual === on) return;
+      virtual = on;
+      if (simulating()) {
+        grip = "held";
+        wantFree = false;
+        move = still(estimateMm());
+        easeFrom = ctx.now();
+      }
+      plan = IDLE;
+      updateLoop();
+      emit();
+    },
     forget() {
       try {
         storage?.removeItem?.(portKey);
@@ -819,5 +991,6 @@ export function createShockspot(ctx: DriverContext, opts: ShockspotOptions = {})
     },
     settingsPanel: opts.settingsPanel,
     sceneOptionsPanel: opts.sceneOptionsPanel,
+    preview: opts.preview,
   };
 }

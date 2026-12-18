@@ -2,3 +2,4 @@
 node_modules/
 dist/
 plugin/toysync.js
+plugin/vendor/shockspot3d.js

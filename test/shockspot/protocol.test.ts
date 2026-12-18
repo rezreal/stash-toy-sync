@@ -16,6 +16,10 @@ import {
 import {
   accelForSoftness,
   DEFAULT_SETTINGS,
+  easedLimits,
+  easeFactor,
+  trapezoidAt,
+  trapezoidMs,
   normalizeSettings,
   planMove,
   positionOf,
@@ -88,8 +92,9 @@ describe("Shockspot Modbus frames", () => {
 describe("Shockspot motion", () => {
   it("normalizes settings and softness leniently", () => {
     assert.deepEqual(normalizeSettings(undefined), DEFAULT_SETTINGS);
-    const s = normalizeSettings({ strokeMm: 300, originMm: "40", depthMm: 999, maxSpeed: 9000, softness: -5, deepAt: "top", probeReleasesBrake: false });
-    assert.deepEqual(s, { strokeMm: 300, originMm: 40, depthMm: 300, maxSpeed: 500, softness: 0, deepAt: "top", probeReleasesBrake: false });
+    const s = normalizeSettings({ strokeMm: 300, originMm: "40", depthMm: 999, maxSpeed: 9000, softness: -5, deepAt: "top", probeReleasesBrake: false, easeInS: 99 });
+    assert.deepEqual(s, { strokeMm: 300, originMm: 40, depthMm: 300, maxSpeed: 500, softness: 0, deepAt: "top", liesFlat: false, easeInS: 10 });
+    assert.equal(normalizeSettings({ liesFlat: true, probeReleasesBrake: false }).liesFlat, true, "the new name wins");
     assert.equal(normalizeSettings({ strokeMm: 123 }).strokeMm, 200, "not a size the machine comes in");
     assert.equal(normalizeSettings({ strokeMm: 100 }).strokeMm, 200, "4 in exists for the actuator, not the Shockspot");
     assert.equal(normalizeSettings({ originMm: 500 }).originMm, 197, "never past the end stop margin");
@@ -147,5 +152,34 @@ describe("Shockspot motion", () => {
     assert.equal(capped.speed, 100);
     assert.ok(capped.targetMm > 0 && capped.targetMm < 50);
     assert.equal(planMove(10, 10, 100, 0.3, 300).shortened, false);
+  });
+});
+
+describe("Shockspot easing and the trapezoid model", () => {
+  it("eases from soft and slow to the settings", () => {
+    assert.equal(easeFactor(0, 2), 0);
+    assert.equal(easeFactor(1000, 2), 0.5);
+    assert.equal(easeFactor(5000, 2), 1);
+    assert.equal(easeFactor(0, 0), 1, "off");
+    assert.equal(easeFactor(-Infinity, 2), 1, "never started");
+    const start = easedLimits(0, 300, 0);
+    assert.ok(Math.abs(start.accelG - 0.05) < 1e-9);
+    assert.equal(start.maxSpeed, 50);
+    const full = easedLimits(0, 300, 1);
+    assert.ok(Math.abs(full.accelG - 0.5) < 1e-9);
+    assert.equal(full.maxSpeed, 300);
+    assert.equal(easedLimits(0, 30, 0).maxSpeed, 30, "never above the top speed");
+  });
+
+  it("follows the controller's trapezoid and arrives when planMove says", () => {
+    const m = planMove(10, 110, 800, 0.3, 500);
+    const ms = trapezoidMs(10, 110, m.speed, m.accelG);
+    assert.ok(Math.abs(ms - 800) < 0.5, `takes ${ms} ms`);
+    assert.equal(trapezoidAt(10, 110, m.speed, m.accelG, 0), 10);
+    assert.ok(Math.abs(trapezoidAt(10, 110, m.speed, m.accelG, 400) - 60) < 1e-6, "halfway at half time (symmetric)");
+    assert.equal(trapezoidAt(10, 110, m.speed, m.accelG, 2000), 110);
+    assert.ok(trapezoidAt(110, 10, m.speed, m.accelG, 100) < 110, "both directions");
+    // a triangle (never reaches the speed)
+    assert.ok(Math.abs(trapezoidAt(0, 1, 500, 0.05, trapezoidMs(0, 1, 500, 0.05)) - 1) < 1e-9);
   });
 });
