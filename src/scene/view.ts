@@ -100,3 +100,30 @@ export function navTitle(dot: NavDot, connected: number): string {
   const n = `${connected} device${connected === 1 ? "" : "s"} connected`;
   return dot === "live" ? `Toy Sync: ${n}, outputting` : `Toy Sync: ${n}`;
 }
+
+/** where the navbar panel goes on screen (position: fixed), px */
+export interface NavPanelBox {
+  top: number;
+  right: number;
+  width: number;
+  maxHeight: number;
+}
+
+export const NAV_PANEL_WIDTH = 320;
+export const NAV_PANEL_MARGIN = 8;
+
+/**
+ * The navbar panel under its button, right-aligned to it but always whole on
+ * screen: as wide as NAV_PANEL_WIDTH or the viewport less the margins,
+ * shifted left or right where it would stick out, and no taller than the
+ * room below the button (it scrolls inside).
+ */
+export function navPanelBox(button: { bottom: number; right: number }, viewportWidth: number, viewportHeight: number): NavPanelBox {
+  const m = NAV_PANEL_MARGIN;
+  const width = Math.max(0, Math.min(NAV_PANEL_WIDTH, viewportWidth - 2 * m));
+  const fromRight = viewportWidth - button.right;
+  const right = Math.min(Math.max(fromRight, m), Math.max(m, viewportWidth - width - m));
+  const top = Math.max(0, button.bottom + 4);
+  const maxHeight = Math.max(120, viewportHeight - top - m);
+  return { top, right, width, maxHeight };
+}

@@ -6,13 +6,15 @@
 //
 // A disclosure (button + panel), not an ARIA menu: the panel mixes buttons
 // and links. Escape or a click outside closes it and returns focus to the
-// button; opening it focuses its first control.
+// button; opening it focuses its first control. The panel is placed in the
+// viewport (position: fixed) under the button, so it is always whole on screen
+// on a phone too, and scrolls when the devices don't fit.
 import type { DeviceEntry } from "../devices/manager.ts";
 import type { DeviceAction } from "../devices/types.ts";
 import { CALIBRATE_ROUTE, DEVICES_ROUTE } from "../pages/links.ts";
 import { connectionText } from "../pages/devicesView.ts";
 import { getRuntime, type Runtime } from "../runtime.ts";
-import { navDot, navTitle } from "../scene/view.ts";
+import { navDot, navPanelBox, navTitle, type NavPanelBox } from "../scene/view.ts";
 import { useDeviceEntries } from "../ui/hooks.ts";
 import { pluginApi } from "../ui/pluginApi.ts";
 
@@ -48,6 +50,7 @@ export function NavMenu() {
   const rt = getRuntime();
   const entries = useDeviceEntries(rt.manager);
   const [open, setOpen] = React.useState(false);
+  const [box, setBox] = React.useState<NavPanelBox | null>(null);
   const button = React.useRef<HTMLButtonElement | null>(null);
   const panel = React.useRef<HTMLDivElement | null>(null);
   const dot = navDot(entries.map((e) => e.status));
@@ -58,6 +61,23 @@ export function NavMenu() {
     setOpen(false);
     if (focusButton) button.current?.focus();
   }, []);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = button.current?.getBoundingClientRect();
+      if (!r) return;
+      const vv = window.visualViewport;
+      setBox(navPanelBox(r, document.documentElement.clientWidth || window.innerWidth, vv?.height ?? window.innerHeight));
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("resize", place);
+    };
+  }, [open]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -104,7 +124,14 @@ export function NavMenu() {
         <span className={`toysync-nav-dot toysync-nav-dot-${dot}`} aria-hidden="true" />
       </button>
       {open && (
-        <div ref={panel} id={PANEL_ID} className="toysync-nav-panel" role="group" aria-label="Toy Sync devices">
+        <div
+          ref={panel}
+          id={PANEL_ID}
+          className="toysync-nav-panel"
+          role="group"
+          aria-label="Toy Sync devices"
+          style={box ? { top: `${box.top}px`, right: `${box.right}px`, width: `${box.width}px`, maxHeight: `${box.maxHeight}px` } : undefined}
+        >
           <div className="toysync-nav-title">Toy Sync</div>
           {added.length === 0 && (
             <div className="toysync-muted toysync-nav-empty">

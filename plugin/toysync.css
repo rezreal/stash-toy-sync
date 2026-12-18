@@ -690,15 +690,17 @@
   border: 1px solid var(--ts-border);
   border-radius: 0.25rem;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  box-sizing: border-box;
   font-size: 0.875rem;
+  /* top / right / width / max-height come from the button's place (NavMenu) */
   max-height: calc(100vh - 4rem);
   max-width: calc(100vw - 1rem);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0.5rem 0.75rem;
-  position: absolute;
-  right: 0;
-  top: 100%;
+  position: fixed;
+  right: 0.5rem;
+  top: 3.5rem;
   width: 20rem;
   z-index: 1050;
 }

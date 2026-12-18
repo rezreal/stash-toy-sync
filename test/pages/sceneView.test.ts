@@ -7,6 +7,7 @@ import {
   groupTargets,
   mappingSummary,
   navDot,
+  navPanelBox,
   navTitle,
   readPercent,
   sourceText,
@@ -69,5 +70,26 @@ describe("TCode Player detection", () => {
     assert.equal(tcodePlayerPresent({ document: { querySelector: (s: string) => (s.includes(".tcp-nav") ? {} : null) } }), true);
     assert.equal(tcodePlayerPresent({ document: { querySelector: () => null } }), false);
     assert.match(TCODE_PLAYER_NOTICE, /Settings › Plugins/);
+  });
+});
+
+describe("navbar panel placement", () => {
+  it("stays right-aligned to its button where it fits", () => {
+    assert.deepEqual(navPanelBox({ bottom: 50, right: 1200 }, 1280, 800), { top: 54, right: 80, width: 320, maxHeight: 738 });
+  });
+
+  it("shifts back on screen on a phone, with icons right of the button", () => {
+    // 375 px wide, the button ends at 263 px: right-aligned the panel would start at -57 px
+    const box = navPanelBox({ bottom: 54, right: 263 }, 375, 700);
+    assert.equal(box.width, 320);
+    assert.equal(box.right, 375 - 320 - 8, "its left edge at the margin");
+    assert.equal(box.maxHeight, 700 - 58 - 8, "no taller than the room below the button");
+  });
+
+  it("narrows to the viewport and keeps a usable height", () => {
+    const box = navPanelBox({ bottom: 54, right: 300 }, 300, 100);
+    assert.equal(box.width, 284);
+    assert.equal(box.right, 8);
+    assert.equal(box.maxHeight, 120);
   });
 });
